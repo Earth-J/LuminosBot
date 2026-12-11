@@ -6,7 +6,7 @@ import { parsePurchasePlans } from './purchase.js';
 export function loadConfig(env = process.env) {
   const required = name => {
     const value = env[name]?.trim();
-    if (!value) throw new Error(`กรุณาตั้งค่า ${name} ใน .env`);
+    if (!value) throw new Error(`กรุณาตั้งค่า ${name} ใน .env หรือ Environment Variables ของโฮสต์ / Set ${name} in .env or the host environment variables.`);
     return value;
   };
   const snowflake = (value, name) => {

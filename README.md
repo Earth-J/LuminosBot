@@ -1,7 +1,7 @@
 
 # บอท Ticket ร้านค้า — Discord Components V2
 
-รุ่น 1.5.0 · Luminos · Node.js 22.14 ขึ้นไป · discord.js 14.28.1 · SQLite ในเครื่อง · การ์ดไทย/อังกฤษ · ปุ่มและเมนูภาษาอังกฤษ
+รุ่น 1.5.1 · Luminos · Node.js 22.14 ขึ้นไป · discord.js 14.28.1 · SQLite ในเครื่อง · การ์ดไทย/อังกฤษ · ปุ่มและเมนูภาษาอังกฤษ
 
 ใช้ `archiver` 8 และล็อก `minimatch` 11.0.12 ผ่าน npm overrides เพื่อหลีกเลี่ยง dependency รุ่นที่มี advisory ตรวจ dependencies ด้วย `npm audit --registry=https://registry.npmjs.org` ได้
 
@@ -62,6 +62,33 @@ npm start
 ไม่ต้องรัน `npm run setup` พร้อม `npm start` ใช้ `/setup` ในบอทที่เปิดอยู่ได้เลย การติดตั้งซ้ำใช้ IDs ในฐานข้อมูลเดิมและแก้การ์ดเดิม ไม่สร้างห้องซ้ำตามปกติ คำสั่ง setup จะจัดสิทธิ์ห้องที่บอทสร้างให้ตรงกับค่าล่าสุด ไม่แตะห้องอื่นที่แค่ชื่อเหมือนกัน
 
 ใช้ `/unsetup` ด้วยบัญชีแอดมินเพื่อลบหมวด ห้องข้อความ และการ์ดหน้าร้านที่ `/setup` บันทึกไว้เท่านั้น คำสั่งจะหยุดก่อนถ้ายังมี Ticket ที่ไม่ปิด เพื่อไม่ให้ประวัติแชทหรือสลิปสูญหาย หาก Discord ตอบกลับระหว่างลบไม่สำเร็จ ให้แก้สิทธิ์หรือการเชื่อมต่อแล้วรัน `/unsetup` ซ้ำได้ โดยข้อมูล Ticket ที่ปิดแล้ว ฐานข้อมูลประวัติ และ Application Emojis จะยังอยู่
+
+## รันบนโฮสต์ด้วย Environment Variables
+
+ตั้งค่าต่อไปนี้ในหน้า Variables / Environment ของบริการโฮสต์ ไม่จำเป็นต้องอัปโหลดไฟล์ `.env`:
+
+| ตัวแปร | ค่าที่ใช้ |
+| --- | --- |
+| `DISCORD_TOKEN` | Bot Token ของบอต |
+| `GUILD_ID` | Server ID ของร้าน |
+| `ADMIN_USER_IDS` หรือ `ADMIN_ROLE_IDS` | User ID หรือ Role ID ของแอดมิน อย่างน้อยหนึ่งรายการ |
+| `DATA_DIR` | เส้นทางบนดิสก์ถาวรที่บริการโฮสต์เมานต์ให้ เช่น `/data` เมื่อดิสก์เมานต์ที่ `/data` |
+
+ใช้ Node.js 22.14 ขึ้นไป Build ด้วย `npm ci --omit=dev` และ Start ด้วย `npm start` ให้รันบอตเพียงหนึ่ง instance ต่อโฟลเดอร์ข้อมูล หากโฮสต์มีช่อง Start Command ที่กำหนดเอง ให้ใช้ `npm start` หรือ `node --env-file-if-exists=.env src/index.js` แล้ว deploy ใหม่
+
+คำสั่งเริ่มต้นอ่าน `.env` เมื่อมีไฟล์ และใช้ Environment Variables ได้เมื่อไม่มีไฟล์ ค่าที่โฮสต์ตั้งไว้มีลำดับเหนือค่าในไฟล์ หากพบ `node: .env: not found` ให้ใช้ไฟล์โปรแกรมรุ่นนี้หรือแก้ Start Command ตามด้านบน หากยังไม่ได้ตั้งค่าจำเป็น บอตจะแจ้งชื่อตัวแปรที่ขาด
+
+ค่าราคา ช่องทางรับเงิน และ IDs ห้องอยู่ใน `DATA_DIR` จึงต้องใช้ดิสก์ถาวรเพื่อเก็บข้อมูลผ่านการ deploy หรือเปลี่ยนเครื่อง เมื่อใช้ดิสก์เดิมให้ชี้ `DATA_DIR` ไปที่เดิม
+
+### Railway
+
+เลือก Service ของบอต → **Variables** แล้วเพิ่ม `DISCORD_TOKEN`, `GUILD_ID` และ `ADMIN_USER_IDS` หรือ `ADMIN_ROLE_IDS` ไม่ต้องสร้างไฟล์ `.env` บน Railway ที่ **Settings → Deploy → Start Command** ใช้ `npm start` เมื่ออัปเดตไฟล์รุ่นนี้แล้ว
+
+ถ้ายังใช้รุ่นเดิมที่บังคับ `.env` และตั้ง Variables ครบแล้ว สามารถเปลี่ยน Start Command เป็น `node src/index.js` เพื่อใช้ค่าจาก Railway โดยตรง แล้ว deploy ใหม่
+
+เพิ่ม Volume ให้ Service และตั้ง Mount Path เช่น `/data` จากนั้นกำหนด Variable `DATA_DIR=/data` ให้ตรงกัน หากมี Volume และฐานข้อมูลเดิมอยู่แล้วให้ใช้ตำแหน่งเดิม รันเพียงหนึ่ง replica
+
+คู่มือ Railway: [Variables](https://docs.railway.com/variables), [Start Command](https://docs.railway.com/deployments/start-command), [Volumes](https://docs.railway.com/volumes)
 
 ## อัปเดตจากรุ่นก่อน
 
