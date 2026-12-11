@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "ticket": {
+    "id": "131b440c-1682-4184-90c8-dccfe4903c25",
+    "guild_id": "1580467826458886156",
+    "user_id": "918384557131173988",
+    "channel_id": "1580802395724841111",
+    "control_message_id": "1580802401600807059",
+    "kind": "support",
+    "product": "สอบถาม / แจ้งปัญหา",
+    "quantity": 1,
+    "amount_satang": null,
+    "status": "closing",
+    "created_at": "2026-12-11T04:24:22.197Z",
+    "paid_at": null,
+    "closed_at": null,
+    "close_previous_status": "open",
+    "closing_by": "918384557131173988",
+    "dm_sent": 0,
+    "dm_error": null,
+    "review_rating": null,
+    "review_message_id": null,
+    "payment_method": null,
+    "payment_message_id": null,
+    "license_id": null,
+    "license_label": null,
+    "license_days": null
+  },
+  "exportedAt": "2026-12-11T04:24:32.310Z",
+  "messageCount": 1,
+  "attachmentCount": 0,
+  "messages": [
+    {
+      "id": "1580802401600807059",
+      "authorId": "1580495178102210623",
+      "authorName": "Luminos",
+      "bot": true,
+      "createdAt": "2026-12-11T04:24:22.430Z",
+      "editedAt": null,
+      "replyTo": null,
+      "text": "## <:ojb_support_v1:1580496736726548520> Support Ticket\n<@918384557131173988> · **Luminos**\nแจ้งรายละเอียดในห้องนี้ / Tell us how we can help.\n-# สำหรับแอดมินเท่านั้น / Staff only\n[Mark as Paid]\n[Save & Close]",
+      "attachments": []
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "attribution": "Built by Olivia — https://discord.gg/ojailbreaks",
+  "ticket": {
+    "id": "eee628c5-98e0-4532-8791-9f05f6945ffc",
+    "guild_id": "1580467826458886156",
+    "user_id": "918384557131173988",
+    "channel_id": "1580785657129730219",
+    "control_message_id": "1580785660791361647",
+    "kind": "order",
+    "product": "ร้านของคุณ",
+    "quantity": 1,
+    "amount_satang": 10000,
+    "status": "closing",
+    "created_at": "2026-12-11T03:17:51.516Z",
+    "paid_at": "2026-12-11T03:18:57.843Z",
+    "closed_at": null,
+    "close_previous_status": "paid",
+    "closing_by": "918384557131173988",
+    "dm_sent": 0,
+    "dm_error": null,
+    "review_rating": null,
+    "review_message_id": null,
+    "payment_method": "promptpay",
+    "payment_message_id": "1580785660791361647",
+    "license_id": "day",
+    "license_label": "1 Day",
+    "license_days": 1
+  },
+  "exportedAt": "2026-12-11T03:21:42.221Z",
+  "messageCount": 1,
+  "attachmentCount": 0,
+  "messages": [
+    {
+      "id": "1580785660791361647",
+      "authorId": "1580495178102210623",
+      "authorName": "Luminos",
+      "bot": true,
+      "createdAt": "2026-12-11T03:17:51.110Z",
+      "editedAt": "2026-12-11T03:19:27.745Z",
+      "replyTo": null,
+      "text": "## <:ojb_paid_v1:1580496745434054688> Payment Received\n<@918384557131173988> · **ร้านของคุณ**\n**สินค้า / Product:** ร้านของคุณ\n**ระยะเวลา / License:** 1 Day\n**ยอด / Total:** 100.00 THB\nรับเงินแล้ว รอรับสินค้า / Paid. Awaiting delivery.\n-# สำหรับแอดมินเท่านั้น / Staff only\n[Payment Options]\n[Mark as Paid]\n[Save & Close]",
+      "attachments": []
+    }
+  ]
+}

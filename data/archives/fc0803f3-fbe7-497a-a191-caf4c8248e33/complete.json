@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "ticketId": "fc0803f3-fbe7-497a-a191-caf4c8248e33",
+  "channelId": "1580801908363497472",
+  "messageCount": 1,
+  "attachmentCount": 0,
+  "parts": [
+    {
+      "name": "ticket-fc0803f3-fbe7-497a-a191-caf4c8248e33-part-1.zip",
+      "relativePath": "snapshot-e8416e56-10fe-4e6e-9444-a5bcabcad8ca/ticket-fc0803f3-fbe7-497a-a191-caf4c8248e33-part-1.zip",
+      "bytes": 4535,
+      "sha256": "2a6d96807aba4675a81958b52f7827b8831842e4c872a1a774b7758ee38b76d1"
+    }
+  ],
+  "artifacts": [
+    {
+      "relativePath": "snapshot-e8416e56-10fe-4e6e-9444-a5bcabcad8ca/transcript.html",
+      "bytes": 2620,
+      "sha256": "18b2f1ee96990197f878ccd689b8b8946d0fe614aaefc3e4c88c2073582a12b3"
+    },
+    {
+      "relativePath": "snapshot-e8416e56-10fe-4e6e-9444-a5bcabcad8ca/manifest.json",
+      "bytes": 1653,
+      "sha256": "81e1d06653dc0a7d7cce7752b3a041bdb3defc6e311375498e44eedd32ec2273"
+    },
+    {
+      "relativePath": "snapshot-e8416e56-10fe-4e6e-9444-a5bcabcad8ca/ticket-fc0803f3-fbe7-497a-a191-caf4c8248e33-part-1.zip",
+      "bytes": 4535,
+      "sha256": "2a6d96807aba4675a81958b52f7827b8831842e4c872a1a774b7758ee38b76d1"
+    }
+  ]
+}

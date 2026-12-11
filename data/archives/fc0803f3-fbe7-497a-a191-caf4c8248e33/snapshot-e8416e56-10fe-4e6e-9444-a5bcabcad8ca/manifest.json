@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "ticket": {
+    "id": "fc0803f3-fbe7-497a-a191-caf4c8248e33",
+    "guild_id": "1580467826458886156",
+    "user_id": "918384557131173988",
+    "channel_id": "1580801908363497472",
+    "control_message_id": "1580801912918384781",
+    "kind": "order",
+    "product": "Luminos",
+    "quantity": 1,
+    "amount_satang": 5000,
+    "status": "closing",
+    "created_at": "2026-12-11T04:22:26.048Z",
+    "paid_at": "2026-12-11T04:23:12.047Z",
+    "closed_at": null,
+    "close_previous_status": "paid",
+    "closing_by": "918384557131173988",
+    "dm_sent": 0,
+    "dm_error": null,
+    "review_rating": null,
+    "review_message_id": null,
+    "payment_method": "promptpay",
+    "payment_message_id": "1580801912918384781",
+    "license_id": "day",
+    "license_label": "1 Day",
+    "license_days": 1
+  },
+  "exportedAt": "2026-12-11T04:23:30.768Z",
+  "messageCount": 1,
+  "attachmentCount": 0,
+  "messages": [
+    {
+      "id": "1580801912918384781",
+      "authorId": "1580495178102210623",
+      "authorName": "Luminos",
+      "bot": true,
+      "createdAt": "2026-12-11T04:22:25.919Z",
+      "editedAt": "2026-12-11T04:23:11.187Z",
+      "replyTo": null,
+      "text": "## <:ojb_paid_v1:1580496745434054688> Payment Received\n<@918384557131173988> · **Luminos**\n**สินค้า / Product:** Luminos\n**ระยะเวลา / License:** 1 Day\n**ยอด / Total:** 50.00 THB\nรับเงินแล้ว รอรับสินค้า / Paid. Awaiting delivery.\n-# สำหรับแอดมินเท่านั้น / Staff only\n[Mark as Paid]\n[Save & Close]",
+      "attachments": []
+    }
+  ]
+}

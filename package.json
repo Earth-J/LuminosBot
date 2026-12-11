@@ -1,0 +1,30 @@
+{
+  "name": "thai-discord-ticket-v2",
+  "version": "1.5.0",
+  "private": true,
+  "description": "Thai shop tickets, PromptPay, durable archives and verified buyer reviews using Discord Components V2",
+  "type": "module",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/index.js",
+    "setup": "node --env-file=.env src/setup.js",
+    "check": "node scripts/check.js",
+    "test": "node --test"
+  },
+  "overrides": {
+    "readdir-glob": {
+      "minimatch": "11.0.12"
+    }
+  },
+  "dependencies": {
+    "archiver": "8.0.0",
+    "discord.js": "14.28.1",
+    "promptpay-qr": "^0.5.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2"
+  }
+}
