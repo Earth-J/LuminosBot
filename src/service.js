@@ -33,8 +33,8 @@ function isTicketPanel(message, ticket, botId) {
 }
 
 export class TicketService {
-  constructor({ client, config, store, archive = archiveTicket, inviteService = null, keyService = null }) {
-    Object.assign(this, { client, config, store, archive, inviteService, keyService });
+  constructor({ client, config, store, archive = archiveTicket, keyService = null, rewardService = null }) {
+    Object.assign(this, { client, config, store, archive, keyService, rewardService });
     this.locks = new KeyedLock();
     this.purchaseReplies = new Map();
     this.panelUpdates = new Map();
@@ -157,11 +157,11 @@ export class TicketService {
   }
   async onInteraction(interaction) {
     try {
-      if (this.inviteService && (
-        (interaction.isChatInputCommand?.() && ['invites', 'invite-leaderboard', 'invite-admin'].includes(interaction.commandName))
-        || ((interaction.isButton?.() || interaction.isModalSubmit?.()) && interaction.customId.startsWith('invite:'))
+      if (this.rewardService && (
+        (interaction.isChatInputCommand?.() && ['claim', 'reward'].includes(interaction.commandName))
+        || (interaction.isButton?.() && interaction.customId.startsWith('reward:'))
       )) {
-        return await this.inviteService.onInteraction(interaction);
+        return await this.rewardService.onInteraction(interaction);
       }
       if (this.keyService && interaction.isChatInputCommand?.() && interaction.commandName === 'key') {
         return await this.keyService.onInteraction(interaction);
