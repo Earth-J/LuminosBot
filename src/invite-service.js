@@ -30,11 +30,12 @@ import {
 import { v2Notice } from './ui.js';
 
 export class InviteService {
-  constructor({ client, config, store, intel = { checkIpIntelligence }, now = () => Date.now() }) {
+  constructor({ client, config, store, intel = { checkIpIntelligence }, blocklist = null, now = () => Date.now() }) {
     this.client = client;
     this.config = config;
     this.store = store;
     this.intel = intel;
+    this.blocklist = blocklist;
     this.now = now;
     this.locks = new KeyedLock();
     this.inviteCache = new Map();
@@ -57,6 +58,7 @@ export class InviteService {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
     }
+    this.blocklist?.stop();
   }
 
   async syncInvites(guild) {
@@ -562,7 +564,14 @@ export class InviteService {
       const saltedDeviceHash = deviceHash ? hashSignal(secret, 'device', deviceHash) : null;
       const browserTokenHash = browserToken ? hashSignal(secret, 'browser', browserToken) : null;
 
-      const vpnResult = await this.intel.checkIpIntelligence({ ip: cleanIp, config: this.config });
+      const vpnResult = await this.intel.checkIpIntelligence({
+        ip: cleanIp,
+        ipHash,
+        config: this.config,
+        store: this.store,
+        blocklist: this.blocklist,
+        now: () => ts,
+      });
       const collisions = this.store.findFingerprintCollisions(challenge.guild_id, challenge.user_id, {
         ipHash,
         subnetHash,
@@ -938,8 +947,13 @@ export class InviteService {
           throw new UserError('บอทขาดสิทธิ์ Manage Server (Manage Guild) สำหรับอ่านลิงก์เชิญ / Bot lacks Manage Guild permission.');
         }
         const promoted = await this.sweepPending(interaction.guildId);
+        let blocklistMsg = '';
+        if (this.blocklist) {
+          const refreshed = await this.blocklist.refresh();
+          blocklistMsg = `\n• รายการ IP/CIDR กัน VPN/Tor ออฟไลน์: **${refreshed.totalRanges.toLocaleString('en-US')}** ช่วง`;
+        }
         return interaction.editReply(v2Notice(
-          `ซิงค์ลิงก์เชิญ ${result.synced} รายการ และอัปเดตสถานะผู้ถูกเชิญ ${promoted} คน / Synced ${result.synced} invites and promoted ${promoted} mature joins.`,
+          `ซิงค์ลิงก์เชิญ ${result.synced} รายการ และอัปเดตสถานะผู้ถูกเชิญ ${promoted} คน / Synced ${result.synced} invites and promoted ${promoted} mature joins.${blocklistMsg}`,
         ));
       }
     }

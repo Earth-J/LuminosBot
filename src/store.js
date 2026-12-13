@@ -140,6 +140,16 @@ export class Store {
         details_json TEXT NOT NULL DEFAULT '{}',
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS invite_ip_cache (
+        ip_hash TEXT PRIMARY KEY,
+        is_vpn_or_proxy INTEGER NOT NULL,
+        provider TEXT NOT NULL,
+        score INTEGER NOT NULL DEFAULT 0,
+        asn_org TEXT,
+        checked_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ip_cache_exp ON invite_ip_cache(expires_at);
     `);
     const columns = new Set(this.db.prepare('PRAGMA table_info(tickets)').all().map(column => column.name));
     for (const name of ['payment_method','payment_message_id']) {
@@ -481,6 +491,29 @@ export class Store {
   logInviteAudit({ guildId, eventType, userId = null, inviterId = null, actorId = null, details = {} }) {
     this.db.prepare(`INSERT INTO invite_audit_log(guild_id,event_type,user_id,inviter_id,actor_id,details_json,created_at)
       VALUES (?,?,?,?,?,?,?)`).run(guildId, eventType, userId ?? null, inviterId ?? null, actorId ?? null, JSON.stringify(details || {}), Date.now());
+  }
+  getCachedIpVerdict(ipHash, now = Date.now()) {
+    if (!ipHash) return null;
+    const row = this.db.prepare('SELECT * FROM invite_ip_cache WHERE ip_hash=? AND expires_at > ?').get(ipHash, now);
+    if (!row) return null;
+    return {
+      checked: true,
+      isVpnOrProxy: Boolean(row.is_vpn_or_proxy),
+      provider: row.provider,
+      score: Number(row.score || 0),
+      asnOrg: row.asn_org ?? null,
+      error: null,
+      cached: true,
+    };
+  }
+  setCachedIpVerdict({ ipHash, isVpnOrProxy, provider, score = 0, asnOrg = null, checkedAt = Date.now(), expiresAt }) {
+    if (!ipHash) return;
+    this.db.prepare(`INSERT INTO invite_ip_cache(ip_hash,is_vpn_or_proxy,provider,score,asn_org,checked_at,expires_at)
+      VALUES (?,?,?,?,?,?,?) ON CONFLICT(ip_hash) DO UPDATE SET
+        is_vpn_or_proxy=excluded.is_vpn_or_proxy, provider=excluded.provider, score=excluded.score,
+        asn_org=excluded.asn_org, checked_at=excluded.checked_at, expires_at=excluded.expires_at`)
+      .run(ipHash, isVpnOrProxy ? 1 : 0, provider, Number(score || 0), asnOrg ?? null, checkedAt, expiresAt);
+    this.db.prepare('DELETE FROM invite_ip_cache WHERE expires_at <= ?').run(checkedAt);
   }
   close() { this.db.close(); }
 }

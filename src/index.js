@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { Store } from './store.js';
 import { TicketService } from './service.js';
 import { InviteService } from './invite-service.js';
+import { LocalIpBlocklist } from './ip-blocklist.js';
 import { KeyServerClient } from './key-server.js';
 import { KeyService } from './key-service.js';
 import { createVerifyServer } from './verify-server.js';
@@ -26,7 +27,8 @@ const client = new Client({
   partials: [Partials.Channel],
   allowedMentions: { parse: [], repliedUser: false },
 });
-const inviteService = new InviteService({ client, config, store });
+const ipBlocklist = new LocalIpBlocklist({ dataDir: config.dataDir, enabled: config.verify.localBlocklistEnabled });
+const inviteService = new InviteService({ client, config, store, blocklist: ipBlocklist });
 const keyClient = new KeyServerClient({
   baseUrl: config.keyServer.url,
   username: config.keyServer.username,
@@ -49,6 +51,7 @@ client.once(Events.ClientReady, async () => {
     const guild = await client.guilds.fetch(config.guildId);
     await ensureApplicationEmojis(client, store, config);
     await registerCommands(guild);
+    await ipBlocklist.init();
     await inviteService.init(guild);
     await service.recover();
     await service.refreshActivePanels();
