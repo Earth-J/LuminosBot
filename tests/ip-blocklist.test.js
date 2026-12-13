@@ -16,7 +16,7 @@ test('parseCidrRanges merges overlapping/adjacent ranges and rangeContains handl
     198.51.100.42
     invalid-line
   `);
-  assert.equal(table.count, 2); // 203.0.113.0/24 merged + 198.51.100.42
+  assert.equal(table.count, 2);
   assert.equal(rangeContains(table, parseIpv4ToUint32('203.0.113.200')), true);
   assert.equal(rangeContains(table, parseIpv4ToUint32('::ffff:198.51.100.42')), true);
   assert.equal(rangeContains(table, parseIpv4ToUint32('198.51.100.43')), false);
@@ -45,7 +45,6 @@ test('LocalIpBlocklist downloads feeds, persists to disk, supports offline reloa
   assert.equal(list1.check('203.0.113.7').matched, true);
   assert.equal(list1.check('8.8.8.8').matched, false);
 
-  // Add custom.txt and restart with failing network -> loads cached disk feeds + custom.txt
   await writeFile(path.join(dir, 'ip-blocklists', 'custom.txt'), '45.10.20.0/24\n', 'utf8');
   failFetch = true;
   const list2 = new LocalIpBlocklist({ dataDir: dir, sources, fetchImpl });
@@ -104,7 +103,6 @@ test('checkIpIntelligence uses local blocklist, 24h SQLite cache, and waterfall 
     },
   };
 
-  // 1. Local blocklist match -> 0 external calls
   const localHit = await checkIpIntelligence({
     ip: '198.51.100.12',
     ipHash: hashSignal('s', 'ip', '198.51.100.12'),
@@ -117,7 +115,6 @@ test('checkIpIntelligence uses local blocklist, 24h SQLite cache, and waterfall 
   assert.equal(localHit.provider, 'local:vpn');
   assert.equal(calls.length, 0);
 
-  // 2. Clean IP -> queries proxycheck once, caches for 24h, second call hits SQLite cache with 0 HTTP calls
   const cleanHash = hashSignal('s', 'ip', '8.8.4.4');
   const first = await checkIpIntelligence({
     ip: '8.8.4.4',
@@ -146,7 +143,6 @@ test('checkIpIntelligence uses local blocklist, 24h SQLite cache, and waterfall 
   assert.equal(second.cached, true);
   assert.equal(calls.length, 1);
 
-  // 3. Provider 1 quota denied -> falls through to Provider 2 (ipapi.is) and caches verdict
   proxycheckDenied = true;
   const fallbackIpHash = hashSignal('s', 'ip', '9.9.9.9');
   const fallback = await checkIpIntelligence({
@@ -161,5 +157,5 @@ test('checkIpIntelligence uses local blocklist, 24h SQLite cache, and waterfall 
   assert.equal(fallback.isVpnOrProxy, true);
   assert.equal(fallback.provider, 'ipapi.is');
   assert.equal(fallback.asnOrg, 'Bulletproof Hosting');
-  assert.equal(calls.length, 3); // proxycheck + ipapi.is
+  assert.equal(calls.length, 3);
 });

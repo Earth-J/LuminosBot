@@ -9,6 +9,7 @@ import { orderPanel } from './ui.js';
 import { acquireProcessLock } from './runtime.js';
 import { ensureApplicationEmojis } from './emojis.js';
 import { paymentCommand } from './payment-commands.js';
+import { invitesCommand, inviteLeaderboardCommand, inviteAdminCommand } from './invite-commands.js';
 import { keyCommand } from './key-commands.js';
 import { claimCommand, rewardCommand } from './reward-commands.js';
 
@@ -29,6 +30,9 @@ export async function registerCommands(guild) {
       .addStringOption(option => option.setName('price').setDescription('Price in THB, for example 50 or 50.50')
         .setRequired(true).setMinLength(1).setMaxLength(10)).toJSON(),
     paymentCommand().toJSON(),
+    invitesCommand().toJSON(),
+    inviteLeaderboardCommand().toJSON(),
+    inviteAdminCommand().toJSON(),
     keyCommand().toJSON(),
     claimCommand().toJSON(),
     rewardCommand().toJSON(),

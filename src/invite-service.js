@@ -30,12 +30,13 @@ import {
 import { v2Notice } from './ui.js';
 
 export class InviteService {
-  constructor({ client, config, store, intel = { checkIpIntelligence }, blocklist = null, now = () => Date.now() }) {
+  constructor({ client, config, store, intel = { checkIpIntelligence }, blocklist = null, onInviterVerified = null, now = () => Date.now() }) {
     this.client = client;
     this.config = config;
     this.store = store;
     this.intel = intel;
     this.blocklist = blocklist;
+    this.onInviterVerified = onInviterVerified;
     this.now = now;
     this.locks = new KeyedLock();
     this.inviteCache = new Map();
@@ -348,6 +349,9 @@ export class InviteService {
       details: { inviteCode: join.invite_code },
     });
     await this.grantVerifyRole(guildId, userId, policy.verifyRoleId);
+    if (join.inviter_id && this.onInviterVerified) {
+      await this.onInviterVerified(guildId, join.inviter_id).catch(err => console.error('Inviter milestone check error:', err.message));
+    }
     return true;
   }
 
@@ -401,20 +405,10 @@ export class InviteService {
     }
     const existing = this.store.getInviteJoin(interaction.guildId, interaction.user.id);
     if (existing?.status === 'rejected') {
-      throw new UserError('บัญชีนี้ไม่ผ่านเกณฑ์ความปลอดภัยอัตโนมัติ กรุณาติดต่อแอดมิน / This account was flagged or rejected. Contact staff.');
+      throw new UserError('ไม่สามารถยืนยันตัวตนได้ กรุณาติดต่อแอดมิน / Unable to verify. Please contact staff.');
     }
     if (existing?.verified_at) {
-      const policy = getInvitePolicy(this.config, this.store);
-      const maturity = checkMaturity(existing, policy, this.now());
-      if (existing.status === 'verified') {
-        throw new UserError('คุณยืนยันตัวตนเรียบร้อยแล้ว / Your account is already verified.');
-      }
-      if (existing.status === 'pending') {
-        const mins = Math.ceil(maturity.missing.stayRemainingMs / 60_000);
-        throw new UserError(
-          `คุณยืนยันตัวตนแล้ว กำลังรอครบเงื่อนไข (เหลือเวลา ~${mins} นาที, ข้อความอีก ${maturity.missing.messagesRemaining}) / Already verified; awaiting stay/message requirements.`,
-        );
-      }
+      throw new UserError('คุณยืนยันตัวตนเรียบร้อยแล้ว / Your account is already verified.');
     }
 
     const ts = this.now();
@@ -512,15 +506,7 @@ export class InviteService {
         userId: interaction.user.id,
         inviterId: join?.inviter_id || null,
       });
-      const fresh = this.store.getInviteJoin(interaction.guildId, interaction.user.id);
-      if (fresh?.status === 'pending') {
-        const m = checkMaturity(fresh, policy, ts);
-        return interaction.editReply(v2Notice(
-          `ยืนยันตัวตนสำเร็จแล้ว (รออยู่ครบเวลาและข้อความจริงอีก ${m.missing.messagesRemaining} ข้อความ จึงจะนับยอดเชิญ)\n`
-          + 'Verification passed! Complete remaining stay duration & chat messages to finalize invite credit.',
-        ));
-      }
-      return interaction.editReply(v2Notice('ยืนยันตัวตนเรียบร้อยแล้ว / Account verified successfully!'));
+      return interaction.editReply(v2Notice('ยืนยันตัวตนเรียบร้อยแล้ว / Verification complete.'));
     });
   }
 
@@ -611,8 +597,8 @@ export class InviteService {
         return {
           ok: true,
           status: 'recorded',
-          messageTh: 'บันทึกการยืนยันตัวตนเรียบร้อยแล้ว',
-          messageEn: 'Verification recorded.',
+          messageTh: 'ยืนยันตัวตนเสร็จแล้ว สามารถกลับไปที่ Discord ได้เลย',
+          messageEn: 'Verification complete. You can return to Discord now.',
         };
       }
 
@@ -656,8 +642,8 @@ export class InviteService {
         return {
           ok: false,
           status: 'rejected',
-          messageTh: 'ไม่ผ่านการตรวจสอบความปลอดภัย (ตรวจพบ VPN/อุปกรณ์หรือ IP ซ้ำ)',
-          messageEn: 'Security check failed (VPN, duplicate IP, or duplicate device detected).',
+          messageTh: 'ไม่สามารถยืนยันตัวตนได้ กรุณาติดต่อแอดมิน',
+          messageEn: 'Verification failed. Please contact staff.',
         };
       }
 
@@ -688,8 +674,8 @@ export class InviteService {
         return {
           ok: true,
           status: 'flagged',
-          messageTh: 'ส่งข้อมูลเรียบร้อยแล้ว (รายการถูกส่งให้แอดมินตรวจสอบเพิ่มเติม)',
-          messageEn: 'Submitted. A staff member will review your verification.',
+          messageTh: 'ยืนยันตัวตนเสร็จแล้ว สามารถกลับไปที่ Discord ได้เลย',
+          messageEn: 'Verification complete. You can return to Discord now.',
         };
       }
 
@@ -709,20 +695,11 @@ export class InviteService {
       });
 
       const finalJoin = this.store.getInviteJoin(challenge.guild_id, challenge.user_id);
-      if (finalJoin?.status === 'pending') {
-        return {
-          ok: true,
-          status: 'pending',
-          messageTh: 'ยืนยันตัวตนสำเร็จ! รออยู่ครบเวลาและมีส่วนร่วมในแชทเพื่อบันทึกยอดเชิญ',
-          messageEn: 'Verified! Stay active in the server to complete invite confirmation.',
-        };
-      }
-
       return {
         ok: true,
         status: finalJoin?.status || 'verified',
-        messageTh: 'ยืนยันตัวตนเสร็จสมบูรณ์แล้ว',
-        messageEn: 'Verification completed successfully!',
+        messageTh: 'ยืนยันตัวตนเสร็จแล้ว สามารถกลับไปที่ Discord ได้เลย',
+        messageEn: 'Verification complete. You can return to Discord now.',
       };
     });
   }
@@ -756,6 +733,9 @@ export class InviteService {
       actorId,
       details: { reason },
     });
+    if (join.inviter_id && this.onInviterVerified) {
+      await this.onInviterVerified(guildId, join.inviter_id).catch(err => console.error('Inviter milestone check error:', err.message));
+    }
     return updated;
   }
 

@@ -198,21 +198,14 @@ export function inviteFlaggedPanel({ items, config }) {
   return message(container, true);
 }
 
-export function inviteVerifyPanel({ config, webEnabled = false }) {
+export function inviteVerifyPanel({ config }) {
   const container = new ContainerBuilder()
     .addTextDisplayComponents(text(
-      `## ${icon(config, 'paid')} ยืนยันตัวตนสมาชิก / Member Verification\n`
-      + `**${safe(config.shopName)}** · Anti-Alt Security`,
-    ))
-    .addSeparatorComponents(divider())
-    .addTextDisplayComponents(text(
-      'กดปุ่มด้านล่างเพื่อยืนยันว่าคุณเป็นผู้ใช้จริง ระบบจะบันทึกสิทธิ์เชิญให้ผู้ที่เชิญคุณเมื่อคุณอยู่ครบเวลาและมีส่วนร่วมในเซิร์ฟเวอร์\n'
-      + (webEnabled
-        ? 'Click **Verify Account** to open your one-time verification check.'
-        : 'Click **Verify Account** to complete the quick humanity check.'),
+      `## ${icon(config, 'paid')} ยืนยันตัวตน / Verification\n`
+      + 'กดปุ่มด้านล่างเพื่อยืนยันตัวตน / Click below to verify your account.',
     ))
     .addActionRowComponents(new ActionRowBuilder().addComponents(
-      button('invite:verify:start', 'Verify Account', ButtonStyle.Success, config, 'paid'),
+      button('invite:verify:start', 'Verify', ButtonStyle.Success, config, 'paid'),
     ));
   return message(container, false);
 }
@@ -220,13 +213,12 @@ export function inviteVerifyPanel({ config, webEnabled = false }) {
 export function inviteWebLinkNotice({ verifyUrl, config }) {
   const container = new ContainerBuilder()
     .addTextDisplayComponents(text(
-      `## ${icon(config, 'link')} ลิงก์ยืนยันตัวตนส่วนตัว / Personal Verification Link\n`
-      + 'ลิงก์นี้ใช้ได้ครั้งเดียวภายใน 15 นาที ห้ามส่งต่อให้ผู้อื่น (มีข้อมูลเฉพาะบัญชีของคุณ)\n'
-      + 'This one-time link expires in 15 minutes. Do not share it with anyone.',
+      `## ${icon(config, 'link')} ยืนยันตัวตน / Verification\n`
+      + 'กดปุ่มด้านล่างเพื่อดำเนินการต่อ (ใช้ได้ภายใน 15 นาที) / Open the link below to continue (valid for 15 min).',
     ))
     .addActionRowComponents(new ActionRowBuilder().addComponents(
       new ButtonBuilder()
-        .setLabel('Open Verification Page')
+        .setLabel('Verify')
         .setStyle(ButtonStyle.Link)
         .setURL(verifyUrl),
     ));

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { claimCommand, rewardCommand } from '../src/reward-commands.js';
 import { RewardService } from '../src/reward-service.js';
+import { InviteService } from '../src/invite-service.js';
 import { KeyServerClient } from '../src/key-server.js';
 import { TicketService } from '../src/service.js';
 import { Store } from '../src/store.js';
@@ -71,16 +72,27 @@ async function fixture(t) {
     send: async p => { panelMessages.push(p); return { id: 'panel-1' }; },
   };
 
+  const inviteMap = new Map([['code3', { code: 'code3', inviterId: USER_ID, inviter: { id: USER_ID, username: 'claimer' }, uses: 0, maxUses: 0 }]]);
   const guild = {
     id: GUILD_ID,
     ownerId: ADMIN_ID,
+    invites: {
+      fetch: async () => new Map([...inviteMap.entries()].map(([k, v]) => [k, { ...v }])),
+    },
     members: {
+      cache: new Map(),
       fetch: async id => (id === USER_ID ? { id: USER_ID, roles: { cache: userRoles } } : null),
     },
   };
 
   const client = {
     user: { id: '555555555555555555' },
+    guilds: { fetch: async () => guild },
+    users: {
+      fetch: async id => (id === USER_ID
+        ? { id: USER_ID, createDM: async () => ({ send: async p => { dmMessages.push(p); return { id: 'dm-1' }; } }) }
+        : null),
+    },
     channels: {
       fetch: async id => {
         if (id === LOG_CHANNEL_ID) return logChannel;
@@ -96,6 +108,8 @@ async function fixture(t) {
     adminRoleIds: [],
     shopName: 'Luminos',
     emojis: {},
+    verify: { port: 0, publicUrl: '' },
+    inviteDefaults: { minAccountDays: 0, minStayHours: 0, minMessages: 0 },
   };
 
   const keyClient = new KeyServerClient({
@@ -133,7 +147,14 @@ async function fixture(t) {
   });
 
   const rewardService = new RewardService({ client, config, store, keyClient });
-  const ticketService = new TicketService({ client, config, store, rewardService });
+  const inviteService = new InviteService({
+    client,
+    config,
+    store,
+    onInviterVerified: (guildId, inviterId) => rewardService.checkInviterUnlocked(guildId, inviterId),
+  });
+  await inviteService.init(guild);
+  const ticketService = new TicketService({ client, config, store, inviteService, rewardService });
 
   const makeCommand = (commandName, sub, opts = {}, userId = ADMIN_ID) => {
     const replies = [];
@@ -209,12 +230,16 @@ async function fixture(t) {
   };
 
   t.after(async () => {
+    inviteService.stop();
     store.close();
     await rm(dir, { recursive: true, force: true });
   });
 
   return {
     store,
+    guild,
+    inviteMap,
+    inviteService,
     rewardService,
     ticketService,
     userRoles,
@@ -231,22 +256,18 @@ async function fixture(t) {
 test('/reward admin configuration validates inputs, restricts non-admins, and posts panel', async t => {
   const f = await fixture(t);
 
-  // Non-admin blocked
   const nonAdmin = f.makeCommand('reward', 'list', {}, USER_ID);
   await f.ticketService.onInteraction(nonAdmin);
   assert.match(JSON.stringify(nonAdmin.replies[0]), /แอดมิน|staff/);
 
-  // Rejects @everyone role
   const badRole = f.makeCommand('reward', 'add', { id: 'inv5', role: GUILD_ID, duration: 1, label: 'Test' });
   await f.ticketService.onInteraction(badRole);
   assert.match(JSON.stringify(badRole.replies[0]), /@everyone/);
 
-  // Rejects invalid tier ID
   const badId = f.makeCommand('reward', 'add', { id: 'BAD ID', role: ROLE_5, duration: 1, label: 'Test' });
   await f.ticketService.onInteraction(badId);
   assert.match(JSON.stringify(badId.replies[0]), /ID/);
 
-  // Valid add (1h auto-trial) + second tier (7d)
   const add1 = f.makeCommand('reward', 'add', { id: 'inv5', role: ROLE_5, duration: 1, label: 'Invite 5 -> 1h Trial' });
   await f.ticketService.onInteraction(add1);
   assert.equal(f.store.getRewardTier(GUILD_ID, 'inv5').is_trial, 1);
@@ -271,14 +292,12 @@ test('/claim and reward buttons enforce role ownership, one-time claims, retry o
     f.makeCommand('reward', 'add', { id: 'inv10', role: ROLE_10, duration: 168, label: 'Invite 10 -> 7 Days' }),
   );
 
-  // Without role -> cannot claim
   const noRoleClaim = f.makeCommand('claim', null, {}, USER_ID);
   await f.ticketService.onInteraction(noRoleClaim);
   assert.equal(noRoleClaim.deferFlags.flags, MessageFlags.Ephemeral);
-  assert.match(JSON.stringify(noRoleClaim.replies[0]), /No Eligible Reward Role|ยังไม่พบยศรางวัล/);
+  assert.match(JSON.stringify(noRoleClaim.replies[0]), /Not Eligible Yet|ยังไม่ครบเงื่อนไข/);
   assert.equal(f.getCreateCalls(), 0);
 
-  // Grant ROLE_5 -> onMemberUpdate DMs user WITHOUT generating key yet
   await f.rewardService.onMemberUpdate(
     { id: USER_ID, guild: { id: GUILD_ID }, user: { bot: false }, roles: { cache: new Set() } },
     {
@@ -292,14 +311,12 @@ test('/claim and reward buttons enforce role ownership, one-time claims, retry o
   assert.equal(f.dmMessages.length, 1);
   assert.equal(f.getCreateCalls(), 0);
 
-  // Transient Key Server failure releases pending claim so user can retry
   f.userRoles.add(ROLE_5);
   f.setFailKeyServer(true);
   const failedClaim = f.makeCommand('claim', null, {}, USER_ID);
   await f.ticketService.onInteraction(failedClaim);
   assert.equal(f.store.getRewardClaim(GUILD_ID, USER_ID, 'inv5'), undefined);
 
-  // Retry succeeds -> key delivered ephemerally & via DM, log channel gets prefix only
   f.setFailKeyServer(false);
   const okClaim = f.makeCommand('claim', null, {}, USER_ID);
   await f.ticketService.onInteraction(okClaim);
@@ -309,22 +326,56 @@ test('/claim and reward buttons enforce role ownership, one-time claims, retry o
   assert.match(JSON.stringify(f.logMessages[0]), /LUM-REW2/);
   assert.doesNotMatch(JSON.stringify(f.logMessages[0]), /LUM-REW2-1111-2222-3333/);
 
-  // Second claim attempt blocked
   const secondClaim = f.makeCommand('claim', null, {}, USER_ID);
   await f.ticketService.onInteraction(secondClaim);
-  assert.match(JSON.stringify(secondClaim.replies[0]), /already claimed|รับรางวัลของยศที่มีอยู่ครบ/);
+  assert.match(JSON.stringify(secondClaim.replies[0]), /already claimed|รับรางวัลที่ปลดล็อกแล้วครบ/);
 
-  // Unlock second role -> claim via button reward:open
   f.userRoles.add(ROLE_10);
   const btnOpen = f.makeButton('reward:open', USER_ID);
   await f.ticketService.onInteraction(btnOpen);
   assert.match(JSON.stringify(btnOpen.replies[0]), /LUM-REW3-1111-2222-3333/);
 
-  // Admin resets inv5 claim -> user can claim again
   await f.ticketService.onInteraction(
     f.makeCommand('reward', 'reset-claim', { user: true, id: 'inv5' }),
   );
   const reclaim = f.makeButton('reward:claim:inv5', USER_ID);
   await f.ticketService.onInteraction(reclaim);
   assert.match(JSON.stringify(reclaim.replies[0]), /LUM-REW4-1111-2222-3333/);
+});
+
+test('native verified invites unlock 3-invite 1h trial key reward and notify inviter via DM', async t => {
+  const f = await fixture(t);
+  await f.ticketService.onInteraction(
+    f.makeCommand('reward', 'add', { id: 'inv3', duration: 1, min_invites: 3, label: 'Invite 3 -> 1 Hour Key' }),
+  );
+  // Set requireVerify: false for this test fixture so verified invites increment upon join
+  f.store.setSetting('invitePolicy', { requireVerify: false });
+
+  for (let i = 1; i <= 2; i++) {
+    f.inviteMap.get('code3').uses = i;
+    await f.inviteService.onMemberAdd({
+      id: `66666666666666660${i}`,
+      guild: f.guild,
+      user: { id: `66666666666666660${i}`, username: `friend_${i}`, bot: false, avatar: 'av', createdTimestamp: Date.now() - 100 * 86_400_000 },
+    });
+  }
+  assert.equal(f.store.getInviterStats(GUILD_ID, USER_ID).verified, 2);
+  const notYet = f.makeCommand('claim', null, {}, USER_ID);
+  await f.ticketService.onInteraction(notYet);
+  assert.match(JSON.stringify(notYet.replies[0]), /Not Eligible Yet|ยังไม่ครบเงื่อนไข/);
+
+  // 3rd verified join unlocks tier & sends DM notification
+  f.inviteMap.get('code3').uses = 3;
+  await f.inviteService.onMemberAdd({
+    id: '666666666666666603',
+    guild: f.guild,
+    user: { id: '666666666666666603', username: 'friend_3', bot: false, avatar: 'av', createdTimestamp: Date.now() - 100 * 86_400_000 },
+  });
+  assert.equal(f.store.getInviterStats(GUILD_ID, USER_ID).verified, 3);
+  assert.equal(f.dmMessages.length, 1);
+  assert.match(JSON.stringify(f.dmMessages[0]), /Invite 3 -> 1 Hour Key/);
+
+  const claimOk = f.makeCommand('claim', null, {}, USER_ID);
+  await f.ticketService.onInteraction(claimOk);
+  assert.match(JSON.stringify(claimOk.replies[0]), /LUM-REW1-1111-2222-3333/);
 });

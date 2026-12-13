@@ -3,27 +3,23 @@ import { ChannelType, PermissionFlagsBits as P, SlashCommandBuilder } from 'disc
 export function claimCommand() {
   return new SlashCommandBuilder()
     .setName('claim')
-    .setDescription('Claim your Luminos license key from an Invite Tracker reward role');
+    .setDescription('Claim your Luminos license key from verified invites or roles');
 }
 
 export function rewardCommand() {
   return new SlashCommandBuilder()
     .setName('reward')
-    .setDescription('Map Invite Tracker reward roles to automatic Luminos license keys')
+    .setDescription('Map verified invite milestones or roles to automatic Luminos license keys')
     .setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(sub => sub
       .setName('add')
-      .setDescription('Map an Invite Tracker role to an automatic license key reward')
+      .setDescription('Map a verified invite milestone or role to an automatic license key reward')
       .addStringOption(option => option
         .setName('id')
-        .setDescription('Unique lowercase tier ID, for example inv5')
+        .setDescription('Unique lowercase tier ID, for example inv3')
         .setRequired(true)
         .setMinLength(1)
         .setMaxLength(32))
-      .addRoleOption(option => option
-        .setName('role')
-        .setDescription('Role assigned by Invite Tracker when target invites are reached')
-        .setRequired(true))
       .addIntegerOption(option => option
         .setName('duration')
         .setDescription('License key duration preset')
@@ -39,10 +35,18 @@ export function rewardCommand() {
         ))
       .addStringOption(option => option
         .setName('label')
-        .setDescription('Reward display label, for example Invite 5 -> 1 Day Key')
+        .setDescription('Reward display label, for example Invite 3 -> 1 Hour Key')
         .setRequired(true)
         .setMinLength(1)
         .setMaxLength(80))
+      .addIntegerOption(option => option
+        .setName('min_invites')
+        .setDescription('Minimum verified invites required (1-10000)')
+        .setMinValue(1)
+        .setMaxValue(10000))
+      .addRoleOption(option => option
+        .setName('role')
+        .setDescription('Optional Discord role required in addition to or instead of invites'))
       .addIntegerOption(option => option
         .setName('custom_hours')
         .setDescription('Override preset duration with custom hours (1-87600)')
@@ -60,7 +64,7 @@ export function rewardCommand() {
         .setMaxValue(50)))
     .addSubcommand(sub => sub
       .setName('list')
-      .setDescription('List all Invite Tracker reward tiers and claim counts'))
+      .setDescription('List all invite reward tiers and claim counts'))
     .addSubcommand(sub => sub
       .setName('remove')
       .setDescription('Remove an invite reward tier by ID')

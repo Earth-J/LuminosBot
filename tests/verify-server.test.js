@@ -94,7 +94,6 @@ test('verify server handles /health, /verify, PoW verification, and blocks repla
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { ok: true });
 
-  // Simulate join
   guild.invites.fetch = async () => new Map([['abc', { code: 'abc', inviterId: INVITER_ID, uses: 1, maxUses: 0 }]]);
   await inviteService.onMemberAdd({
     id: USER_ID,
@@ -102,7 +101,6 @@ test('verify server handles /health, /verify, PoW verification, and blocks repla
     user: { id: USER_ID, username: 'legit_buyer', bot: false, avatar: 'av', createdTimestamp: now - 100 * 86_400_000 },
   });
 
-  // Start web verification
   let linkPayload = null;
   await inviteService.startVerification({
     inGuild: () => true,
@@ -122,7 +120,6 @@ test('verify server handles /health, /verify, PoW verification, and blocks repla
   assert.match(setCookie, /lum_dev=/);
   const cookieHeader = setCookie.split(';')[0];
 
-  // Solve PoW
   let sol = 0;
   while (!createHash('sha256').update(`${payload.nonce}:${sol}`).digest('hex').startsWith('0000')) sol++;
 
@@ -148,7 +145,6 @@ test('verify server handles /health, /verify, PoW verification, and blocks repla
   assert.equal(postData.status, 'verified');
   assert.equal(store.getInviterStats(GUILD_ID, INVITER_ID).verified, 1);
 
-  // Token replay is rejected
   const replayRes = await fetch(`${baseUrl}/api/verify`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.20' },
@@ -156,7 +152,6 @@ test('verify server handles /health, /verify, PoW verification, and blocks repla
   });
   assert.equal(replayRes.status, 400);
 
-  // Second user on VPN is rejected
   blockNextIp = true;
   const vpnUser = '444444444444444499';
   guild.invites.fetch = async () => new Map([['abc', { code: 'abc', inviterId: INVITER_ID, uses: 2, maxUses: 0 }]]);

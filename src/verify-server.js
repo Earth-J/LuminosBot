@@ -70,7 +70,7 @@ function securityHeaders(turnstileSiteKey, contentType) {
   };
 }
 
-function renderStatusHtml({ title, heading, bodyTh, bodyEn, ok = false, turnstileSiteKey = '' }) {
+function renderStatusHtml({ title, heading, bodyTh, bodyEn, ok = false }) {
   return `<!DOCTYPE html>
 <html lang="th">
 <head>
@@ -125,17 +125,16 @@ function renderVerifyHtml({ shopName, token, nonce, turnstileSiteKey, oauthVerif
 </head>
 <body>
   <main class="card">
-    <div class="badge">${safeShop} · Security Check</div>
-    <h1>ยืนยันตัวตน / Account Verification</h1>
+    <div class="badge">${safeShop}</div>
+    <h1>ยืนยันตัวตน / Verification</h1>
     <p class="sub">
-      ระบบตรวจสอบความปลอดภัยเพื่อป้องกันบัญชีปลอมและบอต<br />
-      One-time verification to protect against alt accounts and automated farming.
+      กดปุ่มด้านล่างเพื่อยืนยันตัวตนของคุณ<br />
+      Click the button below to verify your account.
     </p>
-    ${oauthVerified !== null ? `<div class="box">Discord Identity: Verified (${oauthVerified ? 'Email Verified' : 'Email Unverified'})</div>` : ''}
     ${turnstileSiteKey
-      ? `<div class="box"><div class="cf-turnstile" data-sitekey="${safeSiteKey}" data-theme="dark"></div></div>`
-      : `<div class="box" id="powBox">กำลังเตรียมรหัสความปลอดภัย... / Preparing security check...</div>`}
-    <button class="btn" id="verifyBtn" type="button" disabled>รอสักครู่... / Initializing...</button>
+      ? `<div class="box" id="widgetBox"><div class="cf-turnstile" data-sitekey="${safeSiteKey}" data-theme="dark"></div></div>`
+      : ''}
+    <button class="btn" id="verifyBtn" type="button" disabled>กำลังโหลด... / Loading...</button>
     <div class="status" id="statusMsg"></div>
   </main>
   <script>
@@ -249,26 +248,25 @@ function renderVerifyHtml({ shopName, token, nonce, turnstileSiteKey, oauthVerif
 
       const btn = document.getElementById('verifyBtn');
       const statusMsg = document.getElementById('statusMsg');
-      const powBox = document.getElementById('powBox');
+      const widgetBox = document.getElementById('widgetBox');
 
       async function init() {
         if (!USE_TURNSTILE) {
           powSolution = await solvePow();
-          if (powBox) powBox.textContent = 'รหัสความปลอดภัยพร้อมแล้ว / Security proof ready';
         }
         btn.disabled = false;
-        btn.textContent = 'ยืนยันตัวตน / Verify Now';
+        btn.textContent = 'ยืนยันตัวตน / Verify';
       }
 
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         statusMsg.className = 'status';
-        statusMsg.textContent = 'กำลังตรวจสอบ... / Verifying...';
+        statusMsg.textContent = 'กำลังยืนยัน... / Verifying...';
         try {
           const turnstileInput = document.querySelector('input[name="cf-turnstile-response"]');
           const turnstileToken = turnstileInput ? turnstileInput.value : '';
           if (USE_TURNSTILE && !turnstileToken) {
-            throw new Error('กรุณาทำ Cloudflare check ก่อนกดยืนยัน / Please complete the security check first.');
+            throw new Error('กรุณากดยืนยันก่อนดำเนินการต่อ / Please complete the verification check first.');
           }
           const localToken = getOrCreateLocalToken();
           const persistentToken = await getOrCreateIdbToken(localToken);
@@ -295,8 +293,12 @@ function renderVerifyHtml({ shopName, token, nonce, turnstileSiteKey, oauthVerif
             throw new Error(data.messageTh || data.error || 'Verification failed');
           }
           statusMsg.className = 'status ok';
-          statusMsg.textContent = data.messageTh + ' · ' + data.messageEn;
-          btn.textContent = 'ดำเนินการเสร็จสิ้น / Completed';
+          statusMsg.replaceChildren(
+            Object.assign(document.createElement('div'), { textContent: data.messageTh }),
+            Object.assign(document.createElement('div'), { textContent: data.messageEn, style: 'margin-top:4px;opacity:0.85' }),
+          );
+          if (widgetBox) widgetBox.style.display = 'none';
+          btn.style.display = 'none';
         } catch (err) {
           statusMsg.className = 'status err';
           statusMsg.textContent = err.message || 'เกิดข้อผิดพลาด';
@@ -392,10 +394,10 @@ export function createVerifyServer({ config, store, inviteService, intel = { ver
           || challenge.expires_at < Date.now()
           || challenge.token_hash !== hashSignal(secret, 'challenge_token', token)) {
           return send(res, 400, 'text/html; charset=utf-8', renderStatusHtml({
-            title: 'Invalid Link',
-            heading: 'ลิงก์หมดอายุหรือถูกใช้แล้ว / Link Expired or Used',
-            bodyTh: 'กรุณากลับไปกดปุ่ม Verify Account ใน Discord เพื่อรับลิงก์ใหม่',
-            bodyEn: 'Please click Verify Account in Discord again to generate a fresh link.',
+            title: 'Link Expired',
+            heading: 'ลิงก์หมดอายุหรือถูกใช้แล้ว / Link Expired',
+            bodyTh: 'กลับไปกดปุ่ม Verify ใน Discord เพื่อรับลิงก์ใหม่',
+            bodyEn: 'Click Verify in Discord to get a new link.',
           }));
         }
 

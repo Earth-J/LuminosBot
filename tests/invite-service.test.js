@@ -101,7 +101,6 @@ test('single-use invite attribution, probation lifecycle, message dedup, leave d
     ],
   });
 
-  // Simulate single-use invite consumed and auto-deleted by Discord
   f.inviteMap.delete('oneuse');
   const member1 = {
     id: '444444444444444441',
@@ -117,24 +116,20 @@ test('single-use invite attribution, probation lifecycle, message dedup, leave d
   assert.equal(join1.inviter_id, INVITER_ID);
   assert.equal(join1.status, 'pending');
 
-  // Duplicate messages within cooldown do not increment beyond 1
   await f.inviteService.onMessageCreate({ guildId: GUILD_ID, author: member1.user, content: 'สวัสดีครับทุกคน' });
   await f.inviteService.onMessageCreate({ guildId: GUILD_ID, author: member1.user, content: 'ข้อความสองทันที' });
   assert.equal(f.store.getInviteJoin(GUILD_ID, member1.id).message_count, 1);
 
   f.advanceMs(20_000);
-  await f.inviteService.onMessageCreate({ guildId: GUILD_ID, author: member1.user, content: 'สวัสดีครับทุกคน' }); // identical content rejected
+  await f.inviteService.onMessageCreate({ guildId: GUILD_ID, author: member1.user, content: 'สวัสดีครับทุกคน' });
   assert.equal(f.store.getInviteJoin(GUILD_ID, member1.id).message_count, 1);
 
   await f.inviteService.onMessageCreate({ guildId: GUILD_ID, author: member1.user, content: 'มาดูสินค้าครับ' });
   f.advanceMs(20_000);
   await f.inviteService.onMessageCreate({ guildId: GUILD_ID, author: member1.user, content: 'ร้านเปิดกี่โมงครับ' });
   assert.equal(f.store.getInviteJoin(GUILD_ID, member1.id).message_count, 3);
-
-  // Still pending until verified and 24h stay met
   assert.equal(f.store.getInviteJoin(GUILD_ID, member1.id).status, 'pending');
 
-  // Verify via Discord captcha challenge
   let shownModal = null;
   await f.inviteService.startVerification({
     inGuild: () => true,
@@ -160,7 +155,6 @@ test('single-use invite attribution, probation lifecycle, message dedup, leave d
   });
   assert.ok(f.store.getInviteJoin(GUILD_ID, member1.id).verified_at);
 
-  // Advance past 24 hours and sweep
   f.advanceMs(25 * 3_600_000);
   const promoted = await f.inviteService.sweepPending(GUILD_ID);
   assert.equal(promoted, 1);
@@ -169,13 +163,11 @@ test('single-use invite attribution, probation lifecycle, message dedup, leave d
   assert.equal(stats.verified, 1);
   assert.equal(stats.pending, 0);
 
-  // Leave deducts verified count
   await f.inviteService.onMemberRemove(member1);
   stats = f.store.getInviterStats(GUILD_ID, INVITER_ID);
   assert.equal(stats.verified, 0);
   assert.equal(stats.left, 1);
 
-  // Rejoin using perm invite never creates a second row or double credit
   f.inviteMap.get('perm').uses = 3;
   await f.inviteService.onMemberAdd(member1);
   stats = f.store.getInviterStats(GUILD_ID, INVITER_ID);
@@ -192,7 +184,6 @@ test('web verification detects inviter IP/device collision and rejects alt autom
   });
   f.config.verify.publicUrl = 'https://verify.example.com';
 
-  // Inviter verifies first on their own device & IP
   let inviterReply = null;
   await f.inviteService.startVerification({
     inGuild: () => true,
@@ -213,7 +204,6 @@ test('web verification detects inviter IP/device collision and rejects alt autom
   });
   assert.equal(inviterRes.ok, true);
 
-  // Alt joins using ref1
   f.inviteMap.get('ref1').uses = 1;
   const altUser = { id: '444444444444444449', username: 'random_person', bot: false, avatar: 'av2', createdTimestamp: f.getNow() - 200 * DAY_MS };
   await f.inviteService.onMemberAdd({ id: altUser.id, guild: f.guild, user: altUser });
@@ -229,7 +219,6 @@ test('web verification detects inviter IP/device collision and rejects alt autom
   const altToken = altUrl.searchParams.get('t');
   const altChallengeId = JSON.parse(Buffer.from(altToken.split('.')[0], 'base64url').toString('utf8')).cid;
 
-  // Alt verifies from same IP/device as inviter -> hard reject + admin alert
   const altRes = await f.inviteService.completeWebVerification({
     challengeId: altChallengeId,
     ip: '203.0.113.10',

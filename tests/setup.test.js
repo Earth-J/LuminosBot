@@ -142,20 +142,23 @@ async function serviceFixture(t) {
   return { store, config, guild, client, channels, service, interaction, deletes, creates, sends };
 }
 
-test('registerCommands exposes setup, unsetup, setprice, payment, key, claim and reward commands', async () => {
+test('registerCommands exposes setup, unsetup, setprice, payment, invite, key, claim and reward commands', async () => {
   let payload;
   await registerCommands({ commands: { set: async commands => { payload = commands; } } });
   assert.deepEqual(payload.map(command => command.name),
-    ['setup', 'unsetup', 'setprice', 'payment', 'key', 'claim', 'reward']);
+    ['setup', 'unsetup', 'setprice', 'payment', 'invites', 'invite-leaderboard', 'invite-admin', 'key', 'claim', 'reward']);
   assert.equal(payload[0].default_member_permissions, String(P.ManageGuild));
   assert.equal(payload[1].default_member_permissions, String(P.ManageGuild));
   assert.equal(payload[2].default_member_permissions, String(P.ManageGuild));
   assert.deepEqual(payload[2].options.map(option => [option.name, option.required]), [['plan', true], ['price', true]]);
   assert.equal(payload[2].options[0].autocomplete, true);
   assert.equal(payload[3].default_member_permissions, String(P.ManageGuild));
-  assert.equal(payload[4].default_member_permissions, String(P.ManageGuild));
+  assert.equal(payload[4].default_member_permissions, undefined);
   assert.equal(payload[5].default_member_permissions, undefined);
   assert.equal(payload[6].default_member_permissions, String(P.ManageGuild));
+  assert.equal(payload[7].default_member_permissions, String(P.ManageGuild));
+  assert.equal(payload[8].default_member_permissions, undefined);
+  assert.equal(payload[9].default_member_permissions, String(P.ManageGuild));
 });
 
 test('unsetup refuses while this guild has unfinished tickets before touching Discord', async t => {

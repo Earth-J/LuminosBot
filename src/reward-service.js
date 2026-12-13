@@ -29,6 +29,13 @@ function formatDurationLabel(hours) {
   return `${h}h`;
 }
 
+function formatRequirement(tier) {
+  const parts = [];
+  if (Number(tier.min_invites) > 0) parts.push(`เชิญจริงครบ **${tier.min_invites}** คน`);
+  if (tier.role_id) parts.push(`ยศ <@&${tier.role_id}>`);
+  return parts.join(' + ') || 'ไม่ระบุเงื่อนไข';
+}
+
 function memberHasRole(member, roleId) {
   const roles = member?.roles;
   if (!roles) return false;
@@ -37,9 +44,18 @@ function memberHasRole(member, roleId) {
   return false;
 }
 
+export function isTierEligible(tier, { member, verifiedInvites = 0 }) {
+  const hasInvReq = Number(tier.min_invites) > 0;
+  const hasRoleReq = Boolean(tier.role_id);
+  if (!hasInvReq && !hasRoleReq) return false;
+  if (hasRoleReq && !memberHasRole(member, tier.role_id)) return false;
+  if (hasInvReq && Number(verifiedInvites) < Number(tier.min_invites)) return false;
+  return true;
+}
+
 export function rewardPanel(tiers, config) {
   const lines = tiers.map(tier =>
-    `• **${safe(tier.label)}** — ยศ <@&${tier.role_id}> · **${formatDurationLabel(tier.duration_hours)}** (${safe(tier.plan_name)})`,
+    `• **${safe(tier.label)}** — ${formatRequirement(tier)} · **${formatDurationLabel(tier.duration_hours)}** (${safe(tier.plan_name)})`,
   );
   const btn = new ButtonBuilder()
     .setCustomId('reward:open')
@@ -51,13 +67,13 @@ export function rewardPanel(tiers, config) {
   const container = new ContainerBuilder()
     .addTextDisplayComponents(text(
       `## ${icon(config, 'paid')} รับรางวัลเชิญเพื่อน / Invite Reward Keys\n`
-      + `**${safe(config.shopName)}** · เชื่อมต่อ Invite Tracker`,
+      + `**${safe(config.shopName)}** · รางวัลผู้เชิญผ่านระบบตรวจสอบ`,
     ))
     .addSeparatorComponents(divider())
     .addTextDisplayComponents(text(
       (lines.length ? `${lines.join('\n')}\n\n` : 'ยังไม่มีระดับรางวัลที่ตั้งค่าไว้ / No reward tiers configured yet.\n\n')
-      + 'เมื่อได้รับยศรางวัลจาก **Invite Tracker** แล้ว กดปุ่มด้านล่างหรือใช้ `/claim` เพื่อรับ License Key ทันที (รับได้ 1 ครั้งต่อระดับ)\n'
-      + 'Once Invite Tracker assigns your reward role, click **Claim Reward Key** or run `/claim`.',
+      + 'เมื่อเชิญเพื่อนที่ผ่านการตรวจสอบครบตามเกณฑ์แล้ว กดปุ่มด้านล่างหรือใช้ `/claim` เพื่อรับ License Key ทันที (รับได้ 1 ครั้งต่อระดับ)\n'
+      + 'Once you reach a verified invite milestone, click **Claim Reward Key** or run `/claim`.',
     ))
     .addActionRowComponents(new ActionRowBuilder().addComponents(btn));
 
@@ -106,32 +122,13 @@ export class RewardService {
     }
   }
 
-  async onMemberUpdate(oldMember, newMember) {
-    if (!newMember?.guild || newMember.guild.id !== this.config.guildId || newMember.user?.bot) return;
-    const oldRoles = oldMember?.roles?.cache;
-    const newRoles = newMember?.roles?.cache;
-    if (!newRoles || typeof newRoles.entries !== 'function') return;
-
-    const addedRoleIds = [];
-    for (const [roleId] of newRoles.entries()) {
-      if (!oldRoles?.has?.(roleId)) addedRoleIds.push(roleId);
-    }
-    if (!addedRoleIds.length) return;
-
-    const unlocked = [];
-    for (const roleId of addedRoleIds) {
-      const tier = this.store.getRewardTierByRole(newMember.guild.id, roleId);
-      if (!tier) continue;
-      const existing = this.store.getRewardClaim(newMember.guild.id, newMember.id, tier.id);
-      if (!existing) unlocked.push(tier);
-    }
-    if (!unlocked.length) return;
-
+  async notifyUnlockedTiers(userTarget, tiers) {
+    if (!tiers.length || !userTarget?.createDM) return;
     try {
       const panelInfo = this.store.getSetting('rewardPanel');
       const channelHint = panelInfo?.channelId ? ` หรือกดปุ่มที่ห้อง <#${panelInfo.channelId}>` : '';
-      const tierList = unlocked.map(t => `• **${safe(t.label)}** (${formatDurationLabel(t.duration_hours)})`).join('\n');
-      const dm = await newMember.createDM();
+      const tierList = tiers.map(t => `• **${safe(t.label)}** (${formatDurationLabel(t.duration_hours)})`).join('\n');
+      const dm = await userTarget.createDM();
       const card = new ContainerBuilder()
         .addTextDisplayComponents(text(
           `## ${icon(this.config, 'paid')} ปลดล็อกรางวัลเชิญเพื่อนแล้ว / Invite Reward Unlocked!\n**${safe(this.config.shopName)}**`,
@@ -152,6 +149,48 @@ export class RewardService {
     }
   }
 
+  async checkInviterUnlocked(guildId, inviterId) {
+    if (!inviterId) return;
+    const tiers = this.store.listRewardTiers(guildId).filter(t => Number(t.min_invites) > 0 && !t.role_id);
+    if (!tiers.length) return;
+    const verified = this.store.getInviterStats(guildId, inviterId).verified;
+    const newlyUnlocked = [];
+    for (const tier of tiers) {
+      if (verified >= Number(tier.min_invites)) {
+        const existing = this.store.getRewardClaim(guildId, inviterId, tier.id);
+        if (!existing) newlyUnlocked.push(tier);
+      }
+    }
+    if (newlyUnlocked.length && this.client.users?.fetch) {
+      const user = await this.client.users.fetch(inviterId).catch(() => null);
+      if (user) await this.notifyUnlockedTiers(user, newlyUnlocked);
+    }
+  }
+
+  async onMemberUpdate(oldMember, newMember) {
+    if (!newMember?.guild || newMember.guild.id !== this.config.guildId || newMember.user?.bot) return;
+    const oldRoles = oldMember?.roles?.cache;
+    const newRoles = newMember?.roles?.cache;
+    if (!newRoles || typeof newRoles.entries !== 'function') return;
+
+    const addedRoleIds = [];
+    for (const [roleId] of newRoles.entries()) {
+      if (!oldRoles?.has?.(roleId)) addedRoleIds.push(roleId);
+    }
+    if (!addedRoleIds.length) return;
+
+    const verifiedInvites = this.store.getInviterStats(newMember.guild.id, newMember.id).verified;
+    const unlocked = [];
+    for (const roleId of addedRoleIds) {
+      const tier = this.store.getRewardTierByRole(newMember.guild.id, roleId);
+      if (!tier) continue;
+      if (Number(tier.min_invites) > 0 && verifiedInvites < Number(tier.min_invites)) continue;
+      const existing = this.store.getRewardClaim(newMember.guild.id, newMember.id, tier.id);
+      if (!existing) unlocked.push(tier);
+    }
+    await this.notifyUnlockedTiers(newMember, unlocked);
+  }
+
   async claimTier(interaction, tier) {
     if (!this.keyClient?.isConfigured()) {
       throw new UserError(
@@ -160,8 +199,11 @@ export class RewardService {
     }
 
     const member = await this.resolveMember(interaction);
-    if (!memberHasRole(member, tier.role_id)) {
-      throw new UserError(`คุณยังไม่มียศ <@&${tier.role_id}> สำหรับรับรางวัล **${safe(tier.label)}** / You do not have the required role.`);
+    const verifiedInvites = this.store.getInviterStats(interaction.guildId, interaction.user.id).verified;
+    if (!isTierEligible(tier, { member, verifiedInvites })) {
+      throw new UserError(
+        `คุณยังไม่ผ่านเงื่อนไขของรางวัล **${safe(tier.label)}** (${formatRequirement(tier)} · ยอดเชิญจริงของคุณ: ${verifiedInvites}) / Requirements not met yet.`,
+      );
     }
 
     const guildId = interaction.guildId;
@@ -173,7 +215,7 @@ export class RewardService {
         guildId,
         userId,
         tierId: tier.id,
-        roleId: tier.role_id,
+        roleId: tier.role_id || '',
         claimedAt: this.now(),
       });
 
@@ -239,8 +281,8 @@ export class RewardService {
       await this.sendLogNotice(
         `${icon(this.config, 'paid')} **รับรางวัลเชิญเพื่อน / Reward Key Claimed**\n`
         + `• ผู้รับ: <@${userId}> (\`${userId}\`)\n`
-        + `• รางวัล: **${safe(tier.label)}** (<@&${tier.role_id}>)\n`
-        + `• ระยะเวลา: **${formatDurationLabel(tier.duration_hours)}** · Key Prefix: \`${safe(createdItem.key_prefix)}\``,
+        + `• รางวัล: **${safe(tier.label)}** (${formatRequirement(tier)})\n`
+        + `• ระยะเวลา: **${formatDurationLabel(createdItem.duration_hours)}** · Key Prefix: \`${safe(createdItem.key_prefix)}\``,
       );
 
       return interaction.editReply(v2Notice(
@@ -264,22 +306,26 @@ export class RewardService {
     }
 
     const member = await this.resolveMember(interaction);
+    const stats = this.store.getInviterStats(interaction.guildId, interaction.user.id);
+    const verifiedInvites = stats.verified;
     const claims = this.store.listUserRewardClaims(interaction.guildId, interaction.user.id);
     const claimedIds = new Set(claims.map(c => c.tier_id));
 
-    const heldTiers = tiers.filter(t => memberHasRole(member, t.role_id));
-    const eligible = heldTiers.filter(t => !claimedIds.has(t.id));
+    const matchedTiers = tiers.filter(t => isTierEligible(t, { member, verifiedInvites }));
+    const eligible = matchedTiers.filter(t => !claimedIds.has(t.id));
 
     if (!eligible.length) {
-      if (heldTiers.length) {
+      if (matchedTiers.length) {
         return interaction.editReply(v2Notice(
-          'คุณรับรางวัลของยศที่มีอยู่ครบทั้งหมดแล้วครับ / You have already claimed all reward tiers for your current roles.',
+          `คุณรับรางวัลที่ปลดล็อกแล้วครบทั้งหมดครับ (ยอดเชิญจริง: **${verifiedInvites}**) / You have already claimed all unlocked reward tiers.`,
         ));
       }
-      const list = tiers.map(t => `• **${safe(t.label)}** — ต้องมียศ <@&${t.role_id}> (${formatDurationLabel(t.duration_hours)})`).join('\n');
+      const list = tiers.map(t => `• **${safe(t.label)}** — ${formatRequirement(t)} (${formatDurationLabel(t.duration_hours)})`).join('\n');
       return interaction.editReply(v2Notice(
-        `## ยังไม่พบยศรางวัลในบัญชีของคุณ / No Eligible Reward Role\n`
-        + `เชิญเพื่อนให้ครบเป้าที่ **Invite Tracker** กำหนดเพื่อรับยศก่อนครับ:\n${list}`,
+        `## ยังไม่ครบเงื่อนไขรับรางวัล / Not Eligible Yet\n`
+        + `ยอดเชิญจริงที่ผ่านการตรวจสอบของคุณ: **${verifiedInvites}** คน (รอตรวจสอบ: ${stats.pending})\n\n`
+        + `${list}\n\n`
+        + '-# เช็กสถานะเพื่อนที่เชิญด้วย `/invites` แล้วให้เพื่อนยืนยันตัวตนให้ครบเกณฑ์',
       ));
     }
 
@@ -340,15 +386,21 @@ export class RewardService {
       if (sub === 'add') {
         const id = interaction.options.getString('id', true).trim().toLowerCase();
         if (!TIER_ID_PATTERN.test(id)) {
-          throw new UserError('ID ต้องเป็นภาษาอังกฤษพิมพ์เล็ก/ตัวเลข/_/- ยาว 1–32 ตัว (เช่น inv5) / Invalid tier ID format.');
+          throw new UserError('ID ต้องเป็นภาษาอังกฤษพิมพ์เล็ก/ตัวเลข/_/- ยาว 1–32 ตัว (เช่น inv3) / Invalid tier ID format.');
         }
-        const role = interaction.options.getRole('role', true);
-        if (role.id === interaction.guildId) {
+        const minInvites = interaction.options.getInteger('min_invites') ?? 0;
+        const role = interaction.options.getRole('role');
+        if (!minInvites && !role) {
+          throw new UserError('ต้องระบุอย่างน้อยหนึ่งเงื่อนไข (`min_invites` หรือ `role`) / Provide min_invites or role.');
+        }
+        if (role && role.id === interaction.guildId) {
           throw new UserError('ห้ามใช้ @everyone เป็นยศรางวัล / Cannot use @everyone as a reward role.');
         }
-        const existingRoleOwner = this.store.getRewardTierByRole(interaction.guildId, role.id);
-        if (existingRoleOwner && existingRoleOwner.id !== id) {
-          throw new UserError(`ยศ <@&${role.id}> ถูกผูกกับระดับ \`${safe(existingRoleOwner.id)}\` อยู่แล้ว / This role is already mapped to another tier.`);
+        if (role) {
+          const existingRoleOwner = this.store.getRewardTierByRole(interaction.guildId, role.id);
+          if (existingRoleOwner && existingRoleOwner.id !== id) {
+            throw new UserError(`ยศ <@&${role.id}> ถูกผูกกับระดับ \`${safe(existingRoleOwner.id)}\` อยู่แล้ว / This role is already mapped to another tier.`);
+          }
         }
         const presetHours = interaction.options.getInteger('duration', true);
         const customHours = interaction.options.getInteger('custom_hours');
@@ -362,7 +414,8 @@ export class RewardService {
         const saved = this.store.upsertRewardTier({
           id,
           guild_id: interaction.guildId,
-          role_id: role.id,
+          role_id: role?.id || '',
+          min_invites: minInvites,
           label,
           duration_hours: durationHours,
           plan_name: planName,
@@ -374,14 +427,15 @@ export class RewardService {
         return interaction.editReply(v2Notice(
           `## บันทึกระดับรางวัลแล้ว / Reward Tier Saved\n`
           + `• **ID:** \`${safe(saved.id)}\` · **Label:** ${safe(saved.label)}\n`
-          + `• **Role:** <@&${saved.role_id}> · **Key:** ${formatDurationLabel(saved.duration_hours)} (${safe(saved.plan_name)}, Max Resets: ${saved.max_hwid_resets})`,
+          + `• **เงื่อนไข:** ${formatRequirement(saved)}\n`
+          + `• **Key:** ${formatDurationLabel(saved.duration_hours)} (${safe(saved.plan_name)}, Max Resets: ${saved.max_hwid_resets})`,
         ));
       }
 
       if (sub === 'list') {
         const tiers = this.store.listRewardTiers(interaction.guildId);
         const lines = tiers.map(t =>
-          `• \`${safe(t.id)}\` — **${safe(t.label)}** (<@&${t.role_id}>) · ${formatDurationLabel(t.duration_hours)} · รับแล้ว **${t.claim_count}** คน`,
+          `• \`${safe(t.id)}\` — **${safe(t.label)}** (${formatRequirement(t)}) · ${formatDurationLabel(t.duration_hours)} · รับแล้ว **${t.claim_count}** คน`,
         );
         return interaction.editReply(v2Notice(
           `## ระดับรางวัลเชิญเพื่อน / Invite Reward Tiers (${tiers.length})\n`

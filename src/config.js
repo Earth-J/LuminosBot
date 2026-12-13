@@ -37,6 +37,32 @@ export function loadConfig(env = process.env) {
   const paypalUrl = env.PAYPAL_URL?.trim() ? paymentUrl(env.PAYPAL_URL.trim(), 'PAYPAL_URL', { paypal: true }) : '';
   const customPaymentMethods = parseCustomPaymentMethods(env.PAYMENT_METHODS_JSON || '[]');
   const purchasePlans = parsePurchasePlans(env.PURCHASE_PLANS_JSON);
+  const optionalSnowflake = name => {
+    const raw = env[name]?.trim();
+    return raw ? snowflake(raw, name) : null;
+  };
+  const optionalInt = (name, min, max) => {
+    const raw = env[name]?.trim();
+    if (!raw) return undefined;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} ต้องเป็นจำนวนเต็มในช่วง ${min}–${max}`);
+    return n;
+  };
+  const verifyPort = optionalInt('VERIFY_PORT', 0, 65535) ?? 0;
+  const verifyHost = env.VERIFY_HOST?.trim() || '0.0.0.0';
+  const rawPublicUrl = env.VERIFY_PUBLIC_URL?.trim() || '';
+  let verifyPublicUrl = '';
+  if (rawPublicUrl) {
+    const parsed = new URL(rawPublicUrl);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      throw new Error('VERIFY_PUBLIC_URL ต้องเป็น http:// หรือ https:// ที่ไม่มี username/password');
+    }
+    verifyPublicUrl = parsed.toString().replace(/\/+$/, '');
+  }
+  const trustProxyRaw = (env.TRUST_PROXY?.trim() || 'false').toLowerCase();
+  if (!['false', 'true', 'cloudflare', '1', '2', '3', '4', '5'].includes(trustProxyRaw)) {
+    throw new Error('TRUST_PROXY ต้องเป็น false, true, cloudflare หรือ 1–5');
+  }
   const rawKeyServerUrl = env.KEY_SERVER_URL?.trim() || 'https://api.kitsakorn.online';
   const parsedKeyUrl = new URL(rawKeyServerUrl);
   if (!['http:', 'https:'].includes(parsedKeyUrl.protocol) || parsedKeyUrl.username || parsedKeyUrl.password) {
@@ -64,6 +90,29 @@ export function loadConfig(env = process.env) {
       username: env.KEY_SERVER_USERNAME?.trim() || '',
       password: env.KEY_SERVER_PASSWORD ?? '',
       product: keyServerProduct,
+    },
+    verify: {
+      port: verifyPort,
+      host: verifyHost,
+      publicUrl: verifyPublicUrl,
+      trustProxy: trustProxyRaw,
+      hashSecret: env.INVITE_HASH_SECRET?.trim() || '',
+      turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() || '',
+      turnstileSecretKey: env.TURNSTILE_SECRET_KEY?.trim() || '',
+      proxycheckApiKey: env.PROXYCHECK_API_KEY?.trim() || '',
+      ipapiIsApiKey: env.IPAPI_IS_API_KEY?.trim() || '',
+      ipqsApiKey: env.IPQS_API_KEY?.trim() || '',
+      iphubApiKey: env.IPHUB_API_KEY?.trim() || '',
+      localBlocklistEnabled: (env.IP_BLOCKLIST_ENABLED?.trim() || 'true').toLowerCase() !== 'false',
+      discordClientId: env.DISCORD_CLIENT_ID?.trim() || '',
+      discordClientSecret: env.DISCORD_CLIENT_SECRET?.trim() || '',
+    },
+    inviteDefaults: {
+      minAccountDays: optionalInt('INVITE_MIN_ACCOUNT_DAYS', 0, 3650),
+      minStayHours: optionalInt('INVITE_MIN_STAY_HOURS', 0, 720),
+      minMessages: optionalInt('INVITE_MIN_MESSAGES', 0, 100),
+      logChannelId: optionalSnowflake('INVITE_LOG_CHANNEL_ID'),
+      verifyRoleId: optionalSnowflake('INVITE_VERIFY_ROLE_ID'),
     },
   };
 }

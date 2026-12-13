@@ -142,7 +142,6 @@ export async function checkIpIntelligence({
     return { checked: false, isVpnOrProxy: false, provider: 'private', score: 0, asnOrg: null, error: null, cached: false };
   }
 
-  // Layer 1: Unlimited local offline CIDR blocklist (VPN / Datacenter / Tor / custom)
   if (blocklist) {
     const match = blocklist.check(cleanIp);
     if (match.matched) {
@@ -158,14 +157,12 @@ export async function checkIpIntelligence({
     }
   }
 
-  // Layer 2: 24-hour privacy-preserving SQLite cache keyed by salted ip_hash
   const ts = now();
   if (store && ipHash) {
     const cached = store.getCachedIpVerdict(ipHash, ts);
     if (cached) return cached;
   }
 
-  // Layer 3: Multi-provider API waterfall (falls through on quota exhaustion or transient failure)
   const verifyCfg = config?.verify || {};
   const providers = [];
   if (verifyCfg.proxycheckApiKey) providers.push(() => queryProxyCheck(cleanIp, verifyCfg.proxycheckApiKey, fetchImpl));
