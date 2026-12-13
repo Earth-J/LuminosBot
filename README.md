@@ -10,8 +10,8 @@
 ## ติดตั้งครั้งแรก
 
 1. ติดตั้ง [Node.js](https://nodejs.org/) รุ่น 22.14 ขึ้นไป แล้วเปิด PowerShell ในโฟลเดอร์นี้
-2. สร้าง Application และ Bot ใน [Discord Developer Portal](https://discord.com/developers/applications) ที่หน้า **Bot** เปิด **Message Content Intent** เพื่อให้ประวัติแชทและไฟล์แนบอ่านได้ครบ ไม่ต้องเปิด Server Members Intent
-3. ที่ OAuth2 → URL Generator เลือก `bot` และ `applications.commands` พร้อมสิทธิ์ **Manage Channels, Manage Messages, View Channels, Send Messages, Read Message History, Attach Files, Embed Links** แล้วเชิญบอทเข้าเซิร์ฟเวอร์ ไม่จำเป็นต้องให้ Administrator บทบาทบอทต้องมีสิทธิ์เหล่านี้ในห้องที่สร้าง
+2. สร้าง Application และ Bot ใน [Discord Developer Portal](https://discord.com/developers/applications) ที่หน้า **Bot** เปิด **Message Content Intent** และ **Server Members Intent** เพื่อให้ระบบเก็บแชทและติดตามลิงก์เชิญ/สมาชิกเข้า-ออกทำงานได้ครบ
+3. ที่ OAuth2 → URL Generator เลือก `bot` และ `applications.commands` พร้อมสิทธิ์ **Manage Server (Manage Guild), Manage Channels, Manage Messages, View Channels, Send Messages, Read Message History, Attach Files, Embed Links** (และ **Manage Roles** หากตั้งค่ายศหลังยืนยันตัวตน) แล้วเชิญบอทเข้าเซิร์ฟเวอร์ ไม่จำเป็นต้องให้ Administrator บทบาทบอทต้องมีสิทธิ์เหล่านี้ในห้องที่สร้าง
 4. เปิด Developer Mode ใน Discord แล้วคัดลอก Server ID, User ID ของผู้ดูแล หรือ Role ID ของทีมงาน
 5. คัดลอกค่าตั้งต้นและติดตั้งแพ็กเกจ:
 
@@ -223,6 +223,61 @@ PURCHASE_PLANS_JSON=[{"id":"day","label":"1 Day","description":"24-hour license"
 - เปิดบอทหนึ่ง process ต่อ `DATA_DIR` เท่านั้น มีการกันเปิดซ้ำด้วยพอร์ต localhost ที่คำนวณจากชื่อโฟลเดอร์ ตัวบอทต้องเปิดค้างไว้จึงจะตอบปุ่มได้
 
 ผู้ดูแลที่มี Administrator ยังพิมพ์/แก้ข้อความระหว่างล็อกได้ตามสิทธิ์ Discord ควรรอจนห้องปิดเพื่อให้บันทึกตรงกับจังหวะปิดดีล
+
+## ระบบติดตามคำเชิญและป้องกันบัญชีสำรอง / Invite Tracker & Anti-Alt
+
+บอทติดตามว่าสมาชิกแต่ละคนเข้าเซิร์ฟเวอร์ผ่านลิงก์เชิญใด (`discord.gg/<code>`) ของใคร รองรับทั้งลิงก์ใช้ครั้งเดียวที่หมดอายุทันทีหลังคนเข้า และ Vanity URL พร้อมระบบป้องกันการปั้มยอดเชิญหลายชั้น:
+
+- **1 คน 1 สิทธิ์ถาวร (Lifetime Deduplication)**: กดออกแล้วเข้าใหม่ไม่นับเพิ่ม หากออกจะหักยอดผู้เชิญ และห้ามเชิญตัวเองหรือนับบอต
+- **คัดกรองบัญชี (Account & Cluster Forensics)**: ตรวจอายุบัญชีขั้นต่ำ (ค่าเริ่มต้น 30 วัน), รูปโปรไฟล์เริ่มต้น, ชื่อคล้ายผู้เชิญ, กลุ่มบัญชีที่สร้างเวลาใกล้กัน (batch alt) และอัตราเข้าถี่ผิดปกติ (burst raid)
+- **ระยะกักตัว (Probation `pending` → `verified`)**: ผู้ถูกเชิญต้องอยู่ครบเวลาที่กำหนด (ค่าเริ่มต้น 24 ชม.), พิมพ์ข้อความจริงที่ไม่ซ้ำ/ไม่สแปมตามเกณฑ์ (ค่าเริ่มต้น 3 ข้อความ) และยืนยันตัวตนก่อนจึงจะนับเป็นยอดเชิญจริง
+- **ยืนยันตัวตน 2 โหมด**:
+  - **โหมดใน Discord ทันที (ค่าเริ่มต้น)**: กดปุ่ม **Verify Account** จาก `/invite-admin panel` เพื่อตอบแบบทดสอบสุ่มป้องกันบอต
+  - **โหมด Web Portal (ขั้นสูงสุด)**: เปิดเว็บเซิร์ฟเวอร์ในตัวบอท ตรวจ Proof-of-Work / Cloudflare Turnstile, Device Fingerprint (Canvas/WebGL), Persistent Browser Token, การชนกันของ IP / `/24` Subnet กับสมาชิกอื่นหรือผู้เชิญ, ตรวจ VPN/Proxy (`proxycheck.io` / `IPQualityScore` / `IPHub`) และยืนยัน Discord OAuth2 + อีเมล (ข้อมูล IP/Device ทั้งหมดถูกแฮชแบบ HMAC-SHA256 ด้วย secret ประจำเครื่อง ไม่เก็บค่าดิบ)
+
+### คำสั่งระบบเชิญ
+
+- `/invites [user]` — ดูยอดเชิญจริง (Verified), รอตรวจสอบ (Pending), ออก (Left), ถูกคัดออก และแยกตามแต่ละลิงก์เชิญ
+- `/invite-leaderboard [limit]` — อันดับผู้เชิญตามยอดยืนยันจริง
+- `/invite-admin` (แอดมินเท่านั้น):
+  - `panel` — ส่งปุ่ม **Verify Account** ลงห้อง
+  - `inspect user:@ชื่อ` — ดูคะแนนความเสี่ยง, สัญญาณต้องสงสัย และบัญชีที่ IP/อุปกรณ์ชนกัน พร้อมปุ่ม Approve / Reject
+  - `flagged` — ดูรายการที่รอแอดมินตรวจสอบ
+  - `approve` / `reject` / `blacklist-inviter` — อนุมัติ ปฏิเสธ หรือระงับสิทธิ์นับยอดผู้เชิญ
+  - `config` — ปรับเกณฑ์ `min_account_days`, `min_stay_hours`, `min_messages`, `require_verify`, `block_vpn`, `block_duplicate_ip`, `block_duplicate_device`, `log_channel`, `verify_role`
+  - `sync` — ซิงค์แคชลิงก์เชิญและอัปเดตสถานะผู้ถูกเชิญทันที
+
+### ตัวแปรเสริมสำหรับ Web Verification Portal (`.env` / Host Variables)
+
+| ตัวแปร | หน้าที่ |
+| --- | --- |
+| `VERIFY_PORT` / `VERIFY_HOST` | เปิด Web Portal (เช่น `VERIFY_PORT=8787`, `VERIFY_HOST=0.0.0.0`) ค่าเริ่มต้น `0` (ปิดเว็บ ใช้โหมดใน Discord) |
+| `VERIFY_PUBLIC_URL` | URL ภายนอกของเว็บยืนยันตัวตน เช่น `https://verify.yourdomain.com` |
+| `TRUST_PROXY` | `false`, `cloudflare` (แนะนำเมื่ออยู่หลัง Cloudflare), `true` หรือจำนวน hop `1`–`5` |
+| `INVITE_HASH_SECRET` | Secret สำหรับแฮช IP/Device (ถ้าไม่ตั้ง บอทจะสุ่มเก็บถาวรใน SQLite ให้เอง) |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile (ถ้าไม่ตั้ง บอทจะใช้ SHA-256 Proof-of-Work ในตัว) |
+| `PROXYCHECK_API_KEY` / `IPQS_API_KEY` / `IPHUB_API_KEY` | API ตรวจ VPN / Proxy / Tor (เลือกใส่ตัวใดตัวหนึ่งได้) |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | บังคับล็อกอิน Discord OAuth2 ให้ตรงบัญชี + เช็ก Verified Email (ตั้ง Redirect URI เป็น `<VERIFY_PUBLIC_URL>/oauth/callback`) |
+
+## สร้างและจัดการคีย์ผ่าน LuminosKeyServer (`/key`)
+
+แอดมินใช้คำสั่ง `/key` จากใน Discord เพื่อเชื่อมกับเซิร์ฟเวอร์คีย์ (ค่าเริ่มต้น `https://api.kitsakorn.online`) โดยส่งคีย์ให้แอดมินแบบส่วนตัว (Ephemeral) และบันทึกเฉพาะ Prefix ในห้อง Log ไม่เปิดเผยคีย์เต็มในห้องสาธารณะ:
+
+- `/key gen duration:<1h|24h|168h|720h|2160h|8760h|87600h> [count] [custom_hours] [plan] [max_resets] [note] [send_to]` — สร้างคีย์ 1–100 ดอก (ถ้าเลือก `send_to` จะส่ง DM ให้ลูกค้าทันทีเมื่อ `count=1`; ถ้า `count > 10` แนบเป็นไฟล์ `luminos-keys.txt`)
+- `/key list [status] [query]` — ค้นหาหรือดูรายการคีย์ล่าสุด
+- `/key stats` — ดูจำนวนคีย์, Online Sessions และ Trial Claims
+- `/key revoke id:<id> [reason]` / `/key unrevoke id:<id>` — ระงับหรือปลดระงับคีย์ทันที
+- `/key extend id:<id> hours:<hours> [reason]` — ต่ออายุคีย์
+- `/key reset-hwid id:<id> [reason] [force] [increase_max]` — รีเซ็ต HWID ของคีย์
+
+ตั้งค่าใน `.env` หรือ Host Variables:
+
+```dotenv
+KEY_SERVER_URL=https://api.kitsakorn.online
+KEY_SERVER_USERNAME=admin
+KEY_SERVER_PASSWORD=รหัสผ่านแอดมินKeyServer
+KEY_SERVER_PRODUCT=luminos-pp
+```
 
 ## ตรวจโค้ดก่อนใช้งาน
 
