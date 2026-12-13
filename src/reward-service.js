@@ -36,6 +36,12 @@ function formatRequirement(tier) {
   return parts.join(' + ') || 'ไม่ระบุเงื่อนไข';
 }
 
+function formatGrantRole(tier) {
+  if (!tier?.grant_role_id) return '';
+  const hours = Number(tier.grant_role_hours || 0);
+  return `ยศ <@&${tier.grant_role_id}> (${hours > 0 ? formatDurationLabel(hours) : 'ถาวร / Permanent'})`;
+}
+
 function memberHasRole(member, roleId) {
   const roles = member?.roles;
   if (!roles) return false;
@@ -54,9 +60,10 @@ export function isTierEligible(tier, { member, verifiedInvites = 0 }) {
 }
 
 export function rewardPanel(tiers, config) {
-  const lines = tiers.map(tier =>
-    `• **${safe(tier.label)}** — ${formatRequirement(tier)} · **${formatDurationLabel(tier.duration_hours)}** (${safe(tier.plan_name)})`,
-  );
+  const lines = tiers.map(tier => {
+    const grantText = formatGrantRole(tier);
+    return `• **${safe(tier.label)}** — ${formatRequirement(tier)} · **${formatDurationLabel(tier.duration_hours)}** (${safe(tier.plan_name)})${grantText ? ` + ${grantText}` : ''}`;
+  });
   const btn = new ButtonBuilder()
     .setCustomId('reward:open')
     .setLabel('Claim Reward Key')
@@ -85,13 +92,32 @@ export function rewardPanel(tiers, config) {
 }
 
 export class RewardService {
-  constructor({ client, config, store, keyClient, now = () => Date.now() }) {
+  constructor({ client, config, store, keyClient, now = () => Date.now(), sweepIntervalMs = 30_000 }) {
     this.client = client;
     this.config = config;
     this.store = store;
     this.keyClient = keyClient;
     this.now = now;
+    this.sweepIntervalMs = sweepIntervalMs;
+    this.sweepTimer = null;
     this.locks = new KeyedLock();
+  }
+
+  start() {
+    void this.sweepExpiredRoles().catch(error => console.error('Temp role sweep error:', error.message));
+    if (!this.sweepTimer) {
+      this.sweepTimer = setInterval(() => {
+        void this.sweepExpiredRoles().catch(error => console.error('Temp role sweep error:', error.message));
+      }, this.sweepIntervalMs);
+      this.sweepTimer.unref?.();
+    }
+  }
+
+  stop() {
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = null;
+    }
   }
 
   requireAdmin(interaction) {
@@ -191,6 +217,89 @@ export class RewardService {
     await this.notifyUnlockedTiers(newMember, unlocked);
   }
 
+  async grantTierRole(interaction, member, tier) {
+    if (!tier.grant_role_id) {
+      return { granted: false, roleId: null, hours: 0, expiresAt: null, error: null };
+    }
+    const hours = Number(tier.grant_role_hours || 0);
+    let targetMember = member;
+    if (typeof targetMember?.roles?.add !== 'function' && interaction.guild?.members?.fetch) {
+      try {
+        targetMember = await interaction.guild.members.fetch(interaction.user.id);
+      } catch {
+        targetMember = null;
+      }
+    }
+    if (typeof targetMember?.roles?.add !== 'function') {
+      return { granted: false, roleId: tier.grant_role_id, hours, expiresAt: null, error: 'Member role manager unavailable' };
+    }
+    try {
+      await targetMember.roles.add(tier.grant_role_id, `Reward claim: ${tier.id}`);
+      let expiresAt = null;
+      if (hours > 0) {
+        const grantedAt = this.now();
+        expiresAt = grantedAt + hours * 3_600_000;
+        this.store.upsertTempRole({
+          id: randomUUID(),
+          guildId: interaction.guildId,
+          userId: interaction.user.id,
+          roleId: tier.grant_role_id,
+          reason: `reward:${tier.id}`,
+          grantedAt,
+          expiresAt,
+        });
+      }
+      return { granted: true, roleId: tier.grant_role_id, hours, expiresAt, error: null };
+    } catch (error) {
+      console.error('Failed to grant reward role:', error.message);
+      return { granted: false, roleId: tier.grant_role_id, hours, expiresAt: null, error: error.message };
+    }
+  }
+
+  async sweepExpiredRoles() {
+    const due = this.store.listDueTempRoles(this.now(), 50);
+    if (!due.length) return { removed: 0, failed: 0 };
+
+    const guildCache = new Map();
+    let removed = 0;
+    let failed = 0;
+
+    for (const row of due) {
+      try {
+        let guild = guildCache.get(row.guild_id);
+        if (!guild) {
+          guild = await this.client.guilds?.fetch?.(row.guild_id);
+          if (guild) guildCache.set(row.guild_id, guild);
+        }
+        if (!guild?.members?.fetch) {
+          failed++;
+          continue;
+        }
+        const member = await guild.members.fetch(row.user_id);
+        const hasRole = member?.roles?.cache?.has ? member.roles.cache.has(row.role_id) : true;
+        if (hasRole && typeof member?.roles?.remove === 'function') {
+          await member.roles.remove(row.role_id, 'Temporary reward role expired');
+        }
+        this.store.markTempRoleRemoved(row.id, this.now());
+        removed++;
+        await this.sendLogNotice(
+          `${icon(this.config, 'paid')} **ยศชั่วคราวหมดอายุ / Temporary Role Expired**\n`
+          + `• ผู้ใช้: <@${row.user_id}> (\`${row.user_id}\`)\n`
+          + `• ถอดยศ: <@&${row.role_id}> (${safe(row.reason || 'reward')})`,
+        );
+      } catch (error) {
+        if (error?.code === 10007 || error?.code === 10011) {
+          this.store.markTempRoleRemoved(row.id, this.now());
+          removed++;
+        } else {
+          console.error(`Failed to remove expired role ${row.role_id} from ${row.user_id}:`, error.message);
+          failed++;
+        }
+      }
+    }
+    return { removed, failed };
+  }
+
   async claimTier(interaction, tier) {
     if (!this.keyClient?.isConfigured()) {
       throw new UserError(
@@ -254,6 +363,22 @@ export class RewardService {
         keyPrefix: createdItem.key_prefix ?? null,
       });
 
+      const roleResult = await this.grantTierRole(interaction, member, tier);
+      let roleLine = '';
+      let roleLogLine = '';
+      if (roleResult.granted) {
+        if (roleResult.expiresAt) {
+          roleLine = `\n**ยศที่ได้รับ:** <@&${roleResult.roleId}> (${formatDurationLabel(roleResult.hours)} · หมดอายุ <t:${Math.floor(roleResult.expiresAt / 1000)}:R>)`;
+          roleLogLine = `\n• ยศชั่วคราว: <@&${roleResult.roleId}> (${formatDurationLabel(roleResult.hours)})`;
+        } else {
+          roleLine = `\n**ยศที่ได้รับ:** <@&${roleResult.roleId}> (ถาวร / Permanent)`;
+          roleLogLine = `\n• ยศ: <@&${roleResult.roleId}> (ถาวร)`;
+        }
+      } else if (roleResult.error && roleResult.roleId) {
+        roleLine = `\n⚠️ ไม่สามารถให้ยศ <@&${roleResult.roleId}> ได้ (ตรวจสิทธิ์ Manage Roles / ตำแหน่งยศบอต)`;
+        roleLogLine = `\n• ยศ: ไม่สามารถให้ยศ <@&${roleResult.roleId}> ได้ (${safe(roleResult.error)})`;
+      }
+
       let dmNote = '';
       try {
         const dm = await interaction.user.createDM();
@@ -264,7 +389,7 @@ export class RewardService {
           .addSeparatorComponents(divider())
           .addTextDisplayComponents(text(
             `**Reward:** ${safe(tier.label)}\n`
-            + `**Product:** \`${safe(createdItem.product)}\` · **Plan:** ${safe(createdItem.plan_name)} · **Duration:** ${formatDurationLabel(createdItem.duration_hours)}\n`
+            + `**Product:** \`${safe(createdItem.product)}\` · **Plan:** ${safe(createdItem.plan_name)} · **Duration:** ${formatDurationLabel(createdItem.duration_hours)}${roleLine}\n`
             + `**Key:**\n\`\`\`\n${createdItem.key}\n\`\`\`\n`
             + '-# เก็บคีย์นี้ไว้เป็นความลับ เวลาเริ่มนับเมื่อใช้งานครั้งแรก / Keep this key private.',
           ));
@@ -282,13 +407,13 @@ export class RewardService {
         `${icon(this.config, 'paid')} **รับรางวัลเชิญเพื่อน / Reward Key Claimed**\n`
         + `• ผู้รับ: <@${userId}> (\`${userId}\`)\n`
         + `• รางวัล: **${safe(tier.label)}** (${formatRequirement(tier)})\n`
-        + `• ระยะเวลา: **${formatDurationLabel(createdItem.duration_hours)}** · Key Prefix: \`${safe(createdItem.key_prefix)}\``,
+        + `• ระยะเวลา: **${formatDurationLabel(createdItem.duration_hours)}** · Key Prefix: \`${safe(createdItem.key_prefix)}\`${roleLogLine}`,
       );
 
       return interaction.editReply(v2Notice(
         `## ${icon(this.config, 'paid')} รับ License Key สำเร็จ / Reward Claimed!\n`
         + `**รางวัล:** ${safe(tier.label)}\n`
-        + `**Product:** \`${safe(createdItem.product)}\` · **Plan:** ${safe(createdItem.plan_name)} · **Duration:** ${formatDurationLabel(createdItem.duration_hours)}\n`
+        + `**Product:** \`${safe(createdItem.product)}\` · **Plan:** ${safe(createdItem.plan_name)} · **Duration:** ${formatDurationLabel(createdItem.duration_hours)}${roleLine}\n`
         + `\`\`\`\n${createdItem.key}\n\`\`\`${dmNote}`,
       ));
     });
@@ -410,12 +535,21 @@ export class RewardService {
         const planName = (interaction.options.getString('plan') || (isTrial ? 'Trial' : 'Standard')).trim();
         const maxResetsInput = interaction.options.getInteger('max_resets');
         const maxHwidResets = isTrial ? 0 : (maxResetsInput ?? 2);
+        const grantRole = interaction.options.getRole('grant_role');
+        if (grantRole && grantRole.id === interaction.guildId) {
+          throw new UserError('ห้ามแจกยศ @everyone / Cannot grant @everyone.');
+        }
+        const grantRoleId = grantRole?.id || '';
+        const grantRoleHoursInput = interaction.options.getInteger('grant_role_hours');
+        const grantRoleHours = grantRoleId ? (grantRoleHoursInput ?? durationHours) : 0;
 
         const saved = this.store.upsertRewardTier({
           id,
           guild_id: interaction.guildId,
           role_id: role?.id || '',
           min_invites: minInvites,
+          grant_role_id: grantRoleId,
+          grant_role_hours: grantRoleHours,
           label,
           duration_hours: durationHours,
           plan_name: planName,
@@ -424,19 +558,22 @@ export class RewardService {
           created_at: this.now(),
         });
 
+        const grantInfo = formatGrantRole(saved);
         return interaction.editReply(v2Notice(
           `## บันทึกระดับรางวัลแล้ว / Reward Tier Saved\n`
           + `• **ID:** \`${safe(saved.id)}\` · **Label:** ${safe(saved.label)}\n`
           + `• **เงื่อนไข:** ${formatRequirement(saved)}\n`
-          + `• **Key:** ${formatDurationLabel(saved.duration_hours)} (${safe(saved.plan_name)}, Max Resets: ${saved.max_hwid_resets})`,
+          + `• **Key:** ${formatDurationLabel(saved.duration_hours)} (${safe(saved.plan_name)}, Max Resets: ${saved.max_hwid_resets})`
+          + (grantInfo ? `\n• **แจกยศอัตโนมัติ:** ${grantInfo}` : ''),
         ));
       }
 
       if (sub === 'list') {
         const tiers = this.store.listRewardTiers(interaction.guildId);
-        const lines = tiers.map(t =>
-          `• \`${safe(t.id)}\` — **${safe(t.label)}** (${formatRequirement(t)}) · ${formatDurationLabel(t.duration_hours)} · รับแล้ว **${t.claim_count}** คน`,
-        );
+        const lines = tiers.map(t => {
+          const grantInfo = formatGrantRole(t);
+          return `• \`${safe(t.id)}\` — **${safe(t.label)}** (${formatRequirement(t)}) · ${formatDurationLabel(t.duration_hours)}${grantInfo ? ` + ${grantInfo}` : ''} · รับแล้ว **${t.claim_count}** คน`;
+        });
         return interaction.editReply(v2Notice(
           `## ระดับรางวัลเชิญเพื่อน / Invite Reward Tiers (${tiers.length})\n`
           + (lines.length ? lines.join('\n') : 'ยังไม่มีระดับรางวัล ใช้ `/reward add` เพื่อเพิ่ม / No reward tiers configured.'),

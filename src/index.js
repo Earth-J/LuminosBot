@@ -64,6 +64,7 @@ client.once(Events.ClientReady, async () => {
     await registerCommands(guild);
     await ipBlocklist.init();
     await inviteService.init(guild);
+    rewardService.start();
     await service.recover();
     await service.refreshActivePanels();
     if (config.verify.port > 0) {
@@ -85,6 +86,7 @@ function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
   inviteService.stop();
+  rewardService.stop();
   verifyServer?.close();
   client.destroy();
   // Database operations are synchronous; committed checkpoints survive an interrupted upload.

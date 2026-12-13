@@ -61,7 +61,15 @@ export function rewardCommand() {
         .setName('max_resets')
         .setDescription('Maximum HWID resets allowed (0-50, default 2)')
         .setMinValue(0)
-        .setMaxValue(50)))
+        .setMaxValue(50))
+      .addRoleOption(option => option
+        .setName('grant_role')
+        .setDescription('Optional Discord role granted when claimed'))
+      .addIntegerOption(option => option
+        .setName('grant_role_hours')
+        .setDescription('Hours to keep grant_role (defaults to key duration; 0 = permanent)')
+        .setMinValue(0)
+        .setMaxValue(87600)))
     .addSubcommand(sub => sub
       .setName('list')
       .setDescription('List all invite reward tiers and claim counts'))

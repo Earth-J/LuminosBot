@@ -247,7 +247,7 @@ PURCHASE_PLANS_JSON=[{"id":"day","label":"1 Day","description":"24-hour license"
   - `config` — ปรับเกณฑ์ `min_account_days`, `min_stay_hours`, `min_messages`, `require_verify`, `block_vpn`, `block_duplicate_ip`, `block_duplicate_device`, `log_channel`, `verify_role`
   - `sync` — ซิงค์แคชลิงก์เชิญ อัปเดตสถานะผู้ถูกเชิญ และรีเฟรชรายการ IP กัน VPN/Tor
 - `/claim` — (สำหรับสมาชิก) กดรับ License Key จาก `LuminosKeyServer` เมื่อยอดเชิญจริง (`verified`) หรือยศครบเกณฑ์
-- `/reward add` / `list` / `remove` / `panel` / `claims` / `reset-claim` — (แอดมิน) ตั้งรางวัล เช่น `/reward add id:inv3 duration:1 Hour (Trial 1h) label:Invite 3 -> 1 Hour Key min_invites:3`
+- `/reward add` / `list` / `remove` / `panel` / `claims` / `reset-claim` — (แอดมิน) ตั้งรางวัล เช่น `/reward add id:inv3 duration:1 Hour (Trial 1h) label:Invite 3 -> 1 Hour Key min_invites:3` และเลือกใส่ `grant_role` + `grant_role_hours` (ไม่ใส่ชั่วโมง = เท่าระยะเวลาคีย์, ใส่ `0` = ถาวร) เพื่อแจกยศชั่วคราวแล้วถอดอัตโนมัติเมื่อครบเวลา
 
 ### ตัวแปรเสริมสำหรับ Web Verification Portal (`.env` / Host Variables)
 

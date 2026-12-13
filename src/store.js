@@ -51,6 +51,8 @@ export class Store {
         guild_id TEXT NOT NULL,
         role_id TEXT NOT NULL DEFAULT '',
         min_invites INTEGER NOT NULL DEFAULT 0,
+        grant_role_id TEXT NOT NULL DEFAULT '',
+        grant_role_hours INTEGER NOT NULL DEFAULT 0,
         label TEXT NOT NULL,
         duration_hours INTEGER NOT NULL,
         plan_name TEXT NOT NULL,
@@ -59,6 +61,18 @@ export class Store {
         created_at INTEGER NOT NULL,
         PRIMARY KEY(guild_id, id)
       );
+      CREATE TABLE IF NOT EXISTS temp_roles (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        role_id TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        granted_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        removed_at INTEGER,
+        UNIQUE(guild_id, user_id, role_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_temp_roles_due ON temp_roles(removed_at, expires_at);
       CREATE TABLE IF NOT EXISTS reward_claims (
         id TEXT PRIMARY KEY,
         guild_id TEXT NOT NULL,
@@ -179,6 +193,8 @@ export class Store {
     `);
     const tierColumns = new Set(this.db.prepare('PRAGMA table_info(reward_tiers)').all().map(column => column.name));
     if (!tierColumns.has('min_invites')) this.db.exec('ALTER TABLE reward_tiers ADD COLUMN min_invites INTEGER NOT NULL DEFAULT 0');
+    if (!tierColumns.has('grant_role_id')) this.db.exec("ALTER TABLE reward_tiers ADD COLUMN grant_role_id TEXT NOT NULL DEFAULT ''");
+    if (!tierColumns.has('grant_role_hours')) this.db.exec('ALTER TABLE reward_tiers ADD COLUMN grant_role_hours INTEGER NOT NULL DEFAULT 0');
     this.db.exec(`
       DROP INDEX IF EXISTS idx_reward_tiers_role;
       CREATE UNIQUE INDEX IF NOT EXISTS idx_reward_tiers_role
@@ -263,17 +279,20 @@ export class Store {
     this.db.prepare('DELETE FROM purchase_sessions WHERE expires_at < ?').run(now);
   }
   upsertRewardTier(tier) {
-    this.db.prepare(`INSERT INTO reward_tiers(id,guild_id,role_id,min_invites,label,duration_hours,plan_name,max_hwid_resets,is_trial,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)
+    this.db.prepare(`INSERT INTO reward_tiers(id,guild_id,role_id,min_invites,grant_role_id,grant_role_hours,label,duration_hours,plan_name,max_hwid_resets,is_trial,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(guild_id,id) DO UPDATE SET
-        role_id=excluded.role_id, min_invites=excluded.min_invites, label=excluded.label,
-        duration_hours=excluded.duration_hours, plan_name=excluded.plan_name,
+        role_id=excluded.role_id, min_invites=excluded.min_invites,
+        grant_role_id=excluded.grant_role_id, grant_role_hours=excluded.grant_role_hours,
+        label=excluded.label, duration_hours=excluded.duration_hours, plan_name=excluded.plan_name,
         max_hwid_resets=excluded.max_hwid_resets, is_trial=excluded.is_trial`)
       .run(
         tier.id,
         tier.guild_id,
         tier.role_id || '',
         Number(tier.min_invites ?? 0),
+        tier.grant_role_id || '',
+        Number(tier.grant_role_hours ?? 0),
         tier.label,
         Number(tier.duration_hours),
         tier.plan_name,
@@ -345,6 +364,35 @@ export class Store {
     const result = this.db.prepare('DELETE FROM reward_claims WHERE guild_id=? AND user_id=? AND tier_id=?')
       .run(guildId, userId, tierId);
     return result.changes > 0;
+  }
+  upsertTempRole({ id, guildId, userId, roleId, reason = '', grantedAt = Date.now(), expiresAt }) {
+    this.db.prepare(`INSERT INTO temp_roles(id,guild_id,user_id,role_id,reason,granted_at,expires_at,removed_at)
+      VALUES (?,?,?,?,?,?,?,NULL)
+      ON CONFLICT(guild_id,user_id,role_id) DO UPDATE SET
+        reason=excluded.reason,
+        granted_at=excluded.granted_at,
+        expires_at=CASE
+          WHEN temp_roles.removed_at IS NULL AND temp_roles.expires_at > excluded.expires_at
+            THEN temp_roles.expires_at
+          ELSE excluded.expires_at
+        END,
+        removed_at=NULL`)
+      .run(id, guildId, userId, roleId, reason || '', Number(grantedAt), Number(expiresAt));
+    return this.getTempRole(guildId, userId, roleId);
+  }
+  getTempRole(guildId, userId, roleId) {
+    return this.db.prepare('SELECT * FROM temp_roles WHERE guild_id=? AND user_id=? AND role_id=?').get(guildId, userId, roleId);
+  }
+  listDueTempRoles(now = Date.now(), limit = 50) {
+    return this.db.prepare('SELECT * FROM temp_roles WHERE removed_at IS NULL AND expires_at <= ? ORDER BY expires_at ASC LIMIT ?')
+      .all(now, limit);
+  }
+  listActiveTempRoles(guildId) {
+    return this.db.prepare('SELECT * FROM temp_roles WHERE guild_id=? AND removed_at IS NULL ORDER BY expires_at ASC')
+      .all(guildId);
+  }
+  markTempRoleRemoved(id, removedAt = Date.now()) {
+    this.db.prepare('UPDATE temp_roles SET removed_at=? WHERE id=?').run(removedAt, id);
   }
   replaceInviteSnapshots(guildId, snapshots) {
     this.db.exec('BEGIN IMMEDIATE');

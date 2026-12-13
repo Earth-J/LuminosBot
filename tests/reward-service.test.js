@@ -16,6 +16,7 @@ const ADMIN_ID = '222222222222222222';
 const USER_ID = '333333333333333333';
 const ROLE_5 = '444444444444444441';
 const ROLE_10 = '444444444444444442';
+const GRANT_ROLE = '1580936126863118337';
 const LOG_CHANNEL_ID = '999999999999999999';
 const PANEL_CHANNEL_ID = '888888888888888888';
 
@@ -56,7 +57,12 @@ async function fixture(t) {
   const dmMessages = [];
   const userRoles = new Set();
   let failKeyServer = false;
+  let failRoleAdd = false;
+  let memberFetchErrorCode = null;
   let createCalls = 0;
+  let currentTime = Date.now();
+  const roleAddCalls = [];
+  const roleRemoveCalls = [];
 
   store.setSetting('shop', { logChannelId: LOG_CHANNEL_ID });
   const logChannel = {
@@ -73,6 +79,23 @@ async function fixture(t) {
   };
 
   const inviteMap = new Map([['code3', { code: 'code3', inviterId: USER_ID, inviter: { id: USER_ID, username: 'claimer' }, uses: 0, maxUses: 0 }]]);
+  const memberRoleManager = {
+    cache: userRoles,
+    add: async (roleId, reason) => {
+      roleAddCalls.push({ roleId, reason });
+      if (failRoleAdd) {
+        const err = new Error('Missing Permissions');
+        err.code = 50013;
+        throw err;
+      }
+      userRoles.add(roleId);
+    },
+    remove: async (roleId, reason) => {
+      roleRemoveCalls.push({ roleId, reason });
+      userRoles.delete(roleId);
+    },
+  };
+  const memberObj = { id: USER_ID, roles: memberRoleManager };
   const guild = {
     id: GUILD_ID,
     ownerId: ADMIN_ID,
@@ -81,7 +104,14 @@ async function fixture(t) {
     },
     members: {
       cache: new Map(),
-      fetch: async id => (id === USER_ID ? { id: USER_ID, roles: { cache: userRoles } } : null),
+      fetch: async id => {
+        if (memberFetchErrorCode) {
+          const err = new Error('Unknown Member');
+          err.code = memberFetchErrorCode;
+          throw err;
+        }
+        return id === USER_ID ? memberObj : null;
+      },
     },
   };
 
@@ -146,7 +176,7 @@ async function fixture(t) {
     },
   });
 
-  const rewardService = new RewardService({ client, config, store, keyClient });
+  const rewardService = new RewardService({ client, config, store, keyClient, now: () => currentTime });
   const inviteService = new InviteService({
     client,
     config,
@@ -230,6 +260,7 @@ async function fixture(t) {
   };
 
   t.after(async () => {
+    rewardService.stop();
     inviteService.stop();
     store.close();
     await rm(dir, { recursive: true, force: true });
@@ -237,6 +268,9 @@ async function fixture(t) {
 
   return {
     store,
+    client,
+    config,
+    keyClient,
     guild,
     inviteMap,
     inviteService,
@@ -246,10 +280,16 @@ async function fixture(t) {
     logMessages,
     panelMessages,
     dmMessages,
+    roleAddCalls,
+    roleRemoveCalls,
     makeCommand,
     makeButton,
+    getNow: () => currentTime,
+    advanceMs: ms => { currentTime += ms; },
     getCreateCalls: () => createCalls,
     setFailKeyServer: v => { failKeyServer = v; },
+    setFailRoleAdd: v => { failRoleAdd = v; },
+    setMemberFetchErrorCode: code => { memberFetchErrorCode = code; },
   };
 }
 
@@ -378,4 +418,145 @@ test('native verified invites unlock 3-invite 1h trial key reward and notify inv
   const claimOk = f.makeCommand('claim', null, {}, USER_ID);
   await f.ticketService.onInteraction(claimOk);
   assert.match(JSON.stringify(claimOk.replies[0]), /LUM-REW1-1111-2222-3333/);
+});
+
+test('/reward add validates grant_role and defaults/preserves grant_role_hours', async t => {
+  const f = await fixture(t);
+
+  const badGrantRole = f.makeCommand('reward', 'add', {
+    id: 'inv3',
+    min_invites: 3,
+    duration: 1,
+    label: 'Invite 3 -> 1h + Role',
+    grant_role: GUILD_ID,
+  });
+  await f.ticketService.onInteraction(badGrantRole);
+  assert.match(JSON.stringify(badGrantRole.replies[0]), /@everyone/);
+
+  const addDefaultHours = f.makeCommand('reward', 'add', {
+    id: 'inv3',
+    min_invites: 3,
+    duration: 1,
+    label: 'Invite 3 -> 1h + Role',
+    grant_role: GRANT_ROLE,
+  });
+  await f.ticketService.onInteraction(addDefaultHours);
+  const tier1 = f.store.getRewardTier(GUILD_ID, 'inv3');
+  assert.equal(tier1.grant_role_id, GRANT_ROLE);
+  assert.equal(tier1.grant_role_hours, 1);
+
+  const addPermanent = f.makeCommand('reward', 'add', {
+    id: 'inv10',
+    min_invites: 10,
+    duration: 24,
+    label: 'Invite 10 -> 1d + Perm Role',
+    grant_role: ROLE_10,
+    grant_role_hours: 0,
+  });
+  await f.ticketService.onInteraction(addPermanent);
+  const tier2 = f.store.getRewardTier(GUILD_ID, 'inv10');
+  assert.equal(tier2.grant_role_id, ROLE_10);
+  assert.equal(tier2.grant_role_hours, 0);
+});
+
+test('claiming reward with grant_role assigns temp role, persists expiry across restarts, and sweeps on expiration', async t => {
+  const f = await fixture(t);
+  await f.ticketService.onInteraction(
+    f.makeCommand('reward', 'add', {
+      id: 'inv3',
+      min_invites: 3,
+      duration: 1,
+      label: 'Invite 3 -> 1 Hour Key + Role',
+      grant_role: GRANT_ROLE,
+    }),
+  );
+  f.store.setSetting('invitePolicy', { requireVerify: false });
+
+  for (let i = 1; i <= 3; i++) {
+    f.inviteMap.get('code3').uses = i;
+    await f.inviteService.onMemberAdd({
+      id: `77777777777777770${i}`,
+      guild: f.guild,
+      user: { id: `77777777777777770${i}`, username: `guest_${i}`, bot: false, avatar: 'av', createdTimestamp: f.getNow() - 100 * 86_400_000 },
+    });
+  }
+
+  const claimAt = f.getNow();
+  const claimInt = f.makeCommand('claim', null, {}, USER_ID);
+  await f.ticketService.onInteraction(claimInt);
+
+  assert.equal(f.userRoles.has(GRANT_ROLE), true);
+  assert.equal(f.roleAddCalls.length, 1);
+  assert.equal(f.roleAddCalls[0].roleId, GRANT_ROLE);
+  assert.match(JSON.stringify(claimInt.replies[0]), new RegExp(GRANT_ROLE));
+  assert.match(JSON.stringify(f.dmMessages.at(-1)), new RegExp(GRANT_ROLE));
+  assert.match(JSON.stringify(f.logMessages.at(-1)), new RegExp(GRANT_ROLE));
+
+  const tempRow = f.store.getTempRole(GUILD_ID, USER_ID, GRANT_ROLE);
+  assert.ok(tempRow);
+  assert.equal(tempRow.expires_at, claimAt + 3_600_000);
+  assert.equal(tempRow.removed_at, null);
+
+  // Before 1 hour: sweep leaves role intact
+  f.advanceMs(3_599_000);
+  const earlySweep = await f.rewardService.sweepExpiredRoles();
+  assert.deepEqual(earlySweep, { removed: 0, failed: 0 });
+  assert.equal(f.userRoles.has(GRANT_ROLE), true);
+
+  // Simulate restart with a fresh RewardService using the same SQLite store
+  f.advanceMs(2_000);
+  const restartedRewardService = new RewardService({
+    client: f.client,
+    config: f.config,
+    store: f.store,
+    keyClient: f.keyClient,
+    now: () => f.getNow(),
+  });
+  const sweepResult = await restartedRewardService.sweepExpiredRoles();
+  assert.deepEqual(sweepResult, { removed: 1, failed: 0 });
+  assert.equal(f.userRoles.has(GRANT_ROLE), false);
+  assert.equal(f.roleRemoveCalls.length, 1);
+  assert.equal(f.roleRemoveCalls[0].roleId, GRANT_ROLE);
+  assert.ok(f.store.getTempRole(GUILD_ID, USER_ID, GRANT_ROLE).removed_at);
+
+  // Second sweep is a no-op
+  const secondSweep = await restartedRewardService.sweepExpiredRoles();
+  assert.deepEqual(secondSweep, { removed: 0, failed: 0 });
+});
+
+test('role add failure does not roll back key claim, and unknown member during sweep marks temp role removed', async t => {
+  const f = await fixture(t);
+  await f.ticketService.onInteraction(
+    f.makeCommand('reward', 'add', {
+      id: 'inv_fail',
+      role: ROLE_5,
+      duration: 1,
+      label: 'Role Grant Fail Safe',
+      grant_role: GRANT_ROLE,
+    }),
+  );
+  f.userRoles.add(ROLE_5);
+  f.setFailRoleAdd(true);
+
+  const claimInt = f.makeCommand('claim', null, {}, USER_ID);
+  await f.ticketService.onInteraction(claimInt);
+  assert.match(JSON.stringify(claimInt.replies[0]), /LUM-REW1-1111-2222-3333/);
+  assert.match(JSON.stringify(claimInt.replies[0]), /ไม่สามารถให้ยศ/);
+  assert.equal(f.store.getRewardClaim(GUILD_ID, USER_ID, 'inv_fail').status, 'claimed');
+  assert.equal(f.store.getTempRole(GUILD_ID, USER_ID, GRANT_ROLE), undefined);
+
+  // Unknown member (10007) during sweep marks the temp role as removed cleanly
+  f.store.upsertTempRole({
+    id: 'temp-unknown-1',
+    guildId: GUILD_ID,
+    userId: USER_ID,
+    roleId: GRANT_ROLE,
+    reason: 'reward:inv_fail',
+    grantedAt: f.getNow() - 7_200_000,
+    expiresAt: f.getNow() - 3_600_000,
+  });
+  f.setMemberFetchErrorCode(10007);
+  const sweepResult = await f.rewardService.sweepExpiredRoles();
+  assert.deepEqual(sweepResult, { removed: 1, failed: 0 });
+  assert.ok(f.store.getTempRole(GUILD_ID, USER_ID, GRANT_ROLE).removed_at);
 });
