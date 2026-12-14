@@ -7,6 +7,7 @@ import { LocalIpBlocklist } from './ip-blocklist.js';
 import { KeyServerClient } from './key-server.js';
 import { KeyService } from './key-service.js';
 import { RewardService } from './reward-service.js';
+import { FeaturesService } from './features-service.js';
 import { createVerifyServer } from './verify-server.js';
 import { registerCommands } from './setup.js';
 import { acquireProcessLock } from './runtime.js';
@@ -36,6 +37,7 @@ const keyClient = new KeyServerClient({
 });
 const keyService = new KeyService({ client, config, store, keyClient });
 const rewardService = new RewardService({ client, config, store, keyClient });
+const featuresService = new FeaturesService({ client, config, store });
 const ipBlocklist = new LocalIpBlocklist({ dataDir: config.dataDir, enabled: config.verify.localBlocklistEnabled });
 const inviteService = new InviteService({
   client,
@@ -44,7 +46,7 @@ const inviteService = new InviteService({
   blocklist: ipBlocklist,
   onInviterVerified: (guildId, inviterId) => rewardService.checkInviterUnlocked(guildId, inviterId),
 });
-const service = new TicketService({ client, config, store, inviteService, keyService, rewardService });
+const service = new TicketService({ client, config, store, inviteService, keyService, rewardService, featuresService });
 let verifyServer = null;
 
 client.on(Events.InteractionCreate, interaction => { void service.onInteraction(interaction); });

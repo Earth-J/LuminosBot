@@ -12,6 +12,7 @@ import { paymentCommand } from './payment-commands.js';
 import { invitesCommand, inviteLeaderboardCommand, inviteAdminCommand } from './invite-commands.js';
 import { keyCommand } from './key-commands.js';
 import { claimCommand, rewardCommand } from './reward-commands.js';
+import { featuresCommand } from './features-commands.js';
 
 const setupChannelKeys = Object.freeze(['orderChannelId', 'reviewChannelId', 'logChannelId']);
 const setupCategoryKeys = Object.freeze(['shopCategoryId', 'ticketCategoryId', 'adminCategoryId']);
@@ -36,6 +37,7 @@ export async function registerCommands(guild) {
     keyCommand().toJSON(),
     claimCommand().toJSON(),
     rewardCommand().toJSON(),
+    featuresCommand().toJSON(),
   ]);
 }
 

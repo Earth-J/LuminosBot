@@ -33,8 +33,8 @@ function isTicketPanel(message, ticket, botId) {
 }
 
 export class TicketService {
-  constructor({ client, config, store, archive = archiveTicket, inviteService = null, keyService = null, rewardService = null }) {
-    Object.assign(this, { client, config, store, archive, inviteService, keyService, rewardService });
+  constructor({ client, config, store, archive = archiveTicket, inviteService = null, keyService = null, rewardService = null, featuresService = null }) {
+    Object.assign(this, { client, config, store, archive, inviteService, keyService, rewardService, featuresService });
     this.locks = new KeyedLock();
     this.purchaseReplies = new Map();
     this.panelUpdates = new Map();
@@ -171,6 +171,12 @@ export class TicketService {
       }
       if (this.keyService && interaction.isChatInputCommand?.() && interaction.commandName === 'key') {
         return await this.keyService.onInteraction(interaction);
+      }
+      if (this.featuresService && (
+        (interaction.isChatInputCommand?.() && interaction.commandName === 'features')
+        || (interaction.isStringSelectMenu?.() && interaction.customId.startsWith('features:'))
+      )) {
+        return await this.featuresService.onInteraction(interaction);
       }
       if (interaction.isAutocomplete?.()) {
         if (interaction.commandName === 'payment') {
